@@ -34,8 +34,11 @@ class ExtractVideoRequest(_Model):
 
 
 class Transcript(_Model):
+    # Empty, with no language, when the audio has no speech.
     text: str
     language: str | None
+    # The transcriber that wrote it, so a model change shows in stored transcripts.
+    model: str
 
 
 class Frames(_Model):
@@ -75,6 +78,9 @@ class ScoreRequest(_Model):
     body: str | None = None
     transcript: str | None = None
     frames: FrameInput | None = None
+    # As for extraction: the service stops at the sooner of this and its own
+    # deadline (`deadline_base_s`). Embedding a long text takes seconds.
+    deadline_ms: int | None = Field(default=None, gt=0)
 
 
 class Label(_Model):
@@ -90,9 +96,10 @@ class ScoreResponse(_Model):
     prompts_version: str
     policy_version: str
     # modality → topic slug → raw similarity (not a probability). Modalities:
-    # `caption`, `body`, `transcript` (text), `frames_mean`, `frames_max`
-    # (over the frames). Only modalities the request had are present, and only
-    # topics the model may label.
+    # `caption`, `body`, `transcript` (text, each the mean of its windows),
+    # `transcript_max` (each topic's best transcript window), `frames_mean`,
+    # `frames_max` (over the frames). Only modalities the request had are
+    # present, and only topics the model may label.
     raw_scores: dict[str, dict[str, float]]
     # Text modality → its L2-normalized embedding.
     text_embeddings: dict[str, list[float]]

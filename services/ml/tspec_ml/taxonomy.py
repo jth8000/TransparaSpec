@@ -11,6 +11,14 @@ hand-edited in `prompts.json`, keyed by slug:
 
 Every key must be a real slug, and only these fields are allowed, so a typo
 fails at startup instead of silently not applying.
+
+`image_templates` wrap each phrasing for the image model ("a photo of {}."):
+an image-text model matches captions of pictures, not bare topic names.
+Every phrasing is put in every template, and the results averaged. The text
+model needs no templates (its own prefix is in `backends/real.py`).
+
+`version` hashes both files, templates included, so any change that moves
+scores changes it.
 """
 
 import hashlib
@@ -34,6 +42,7 @@ class Topic:
 @dataclass(frozen=True)
 class Taxonomy:
     topics: tuple[Topic, ...]
+    image_templates: tuple[str, ...]
     version: str
 
     def by_slug(self) -> dict[str, Topic]:
@@ -47,7 +56,14 @@ def load(root: Path) -> Taxonomy:
     taxonomy_bytes = (root / "taxonomy.json").read_bytes()
     prompts_bytes = (root / "prompts.json").read_bytes()
     exported = json.loads(taxonomy_bytes)["topics"]
-    overrides = json.loads(prompts_bytes)["topics"]
+    prompts = json.loads(prompts_bytes)
+    overrides = prompts["topics"]
+    templates = tuple(prompts.get("image_templates", ()))
+    if not templates or not all(
+        isinstance(t, str) and t.count("{}") == 1 and t.replace("{}", "").count("{") == 0
+        for t in templates
+    ):
+        raise ValueError('prompts.json image_templates: a list of strings, each with one "{}"')
 
     slugs = {t["slug"] for t in exported}
     unknown = sorted(set(overrides) - slugs)
@@ -74,4 +90,4 @@ def load(root: Path) -> Taxonomy:
         )
 
     version = hashlib.sha256(taxonomy_bytes + b"\0" + prompts_bytes).hexdigest()[:12]
-    return Taxonomy(topics=tuple(topics), version=version)
+    return Taxonomy(topics=tuple(topics), image_templates=templates, version=version)

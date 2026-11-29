@@ -31,7 +31,8 @@ def test_fixtures_match_the_schemas(name, model):
 
 def test_the_score_fixture_request_is_accepted(client):
     body = json.loads((ROOT / "contract" / "score.request.json").read_text())
-    body["frames"]["embeddings"] = [[0.5] * 64, [0.1] * 64]
+    # The fixture shows the real image model; this app runs the fakes.
+    body["frames"] = {"model": "fake-image-v1", "embeddings": [[0.5] * 64, [0.1] * 64]}
     r = client.post("/v1/score", json=body, headers=AUTH)
     assert r.status_code == 200
     schemas.ScoreResponse.model_validate(r.json())

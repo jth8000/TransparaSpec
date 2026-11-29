@@ -19,7 +19,11 @@ def test_a_muxed_playlist_gives_frames_and_a_transcript(client):
     data = r.json()
     assert data["content_id"] == CONTENT_ID
     assert data["has_audio"] is True
-    assert data["transcript"] == {"text": "fake transcript of 3.0 s of audio", "language": "en"}
+    assert data["transcript"] == {
+        "text": "fake transcript of 3.0 s of audio",
+        "language": "en",
+        "model": "fake-transcriber-v1",
+    }
     frames = data["frames"]
     assert frames["model"] == "fake-image-v1"
     assert len(frames["embeddings"]) == len(frames["timestamps_ms"]) >= 6

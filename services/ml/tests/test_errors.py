@@ -75,7 +75,7 @@ def test_a_body_over_the_cap_is_refused_before_it_is_parsed_or_authenticated(mak
 
 def test_an_unexpected_error_says_internal_and_nothing_else(host):
     class Exploding(fake.FakeTextEmbedder):
-        def embed_texts(self, texts):
+        def embed_chunks(self, texts, deadline):
             raise RuntimeError(f"failed on {texts[0]!r}")
 
     backends = fake.backends()

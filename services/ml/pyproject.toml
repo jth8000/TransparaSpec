@@ -15,10 +15,36 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.8", "pip-audit>=2.7"]
+# The real models (`TSPEC_ML_BACKEND=real`). Not a default group: tests and CI
+# run on the fakes, and never install torch. `make ml-models` adds it.
+models = [
+  "torch>=2.15",
+  "transformers>=5.24",
+  "faster-whisper>=1.2.1",
+  "sentencepiece>=0.2.1",
+  "pillow>=12",
+]
 
 [tool.uv]
 # Not a distributable package: run from this directory (`make ml`, `uv run pytest`).
 package = false
+# Linux only, and the lock must work on both x86_64 (this box) and aarch64 (a
+# Raspberry Pi, if Phase 2 picks one): `uv lock` fails if a package has no
+# wheel for either.
+environments = ["sys_platform == 'linux'"]
+required-environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+# CPU-only torch. PyPI's Linux wheels depend on several GB of CUDA libraries.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [tool.ruff]
 line-length = 100
@@ -34,7 +60,10 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra"
+# The real-model tests (`tests/models`) need the `models` group and the
+# fetched weights; they run only when asked for (`make test-ml-models`).
+addopts = "-ra -m 'not models'"
+markers = ["models: needs the real models (make ml-models)"]
 filterwarnings = [
   # Starlette's TestClient now prefers the httpx2 package; httpx still works.
   "ignore:Using `httpx` with `starlette.testclient` is deprecated",

@@ -1,7 +1,7 @@
 """Which model labels to emit, and at what confidence (the label policy).
 
 A versioned file in `policy/`. Raw scores are similarities, not
-probabilities; a fitted calibration turns them into probabilities (M2). The
+probabilities; a fitted calibration turns them into probabilities (M4). The
 policy then:
 
 * considers only `enabled_topics`, those whose labels passed the eval;
@@ -39,7 +39,7 @@ def load(path: Path, taxonomy: Taxonomy) -> Policy:
             f"policy enables unknown or unlabelable topics: {sorted(enabled - labelable)}"
         )
     if data["calibration"] is not None:
-        raise ValueError("calibration isn't supported yet (Phase 1b M2)")
+        raise ValueError("calibration isn't supported yet (Phase 1b M4)")
     if enabled:
         raise ValueError("enabling topics needs a calibration")
     return Policy(

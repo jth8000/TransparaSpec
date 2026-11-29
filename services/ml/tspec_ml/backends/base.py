@@ -1,9 +1,13 @@
-"""What the service needs from its models. M1 ships fakes; M2 adds real ones.
+"""What the service needs from its models: the fakes (`fake.py`) and the real
+ones (`real.py`, M2).
 
 Embeddings are L2-normalized rows, so a dot product is a cosine similarity.
 An image embedder also embeds text prompts *into the image space* (SigLIP
 has a text tower for this); a text embedder embeds both prompts and content
 into its own space.
+
+A `model_id` names the weights and how they're used (`real.py`'s adapter
+tag), so embeddings with different ids are never compared.
 """
 
 from dataclasses import dataclass
@@ -36,7 +40,9 @@ class TextEmbedder(Protocol):
 
     def embed_prompts(self, texts: list[str]) -> np.ndarray: ...
 
-    def embed_texts(self, texts: list[str]) -> np.ndarray: ...
+    # Each text as windows (`chunking.windows`), one row per window, so a
+    # long text is read whole. Checks the deadline between batches.
+    def embed_chunks(self, texts: list[str], deadline: Deadline) -> list[np.ndarray]: ...
 
 
 class Transcriber(Protocol):

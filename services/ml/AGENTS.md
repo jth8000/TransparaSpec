@@ -3,9 +3,10 @@
 The ML service (ADR 0003, amended for Phase 1b). The project-wide rules are in the root `AGENTS.md`; the review packet's page for this service is `docs/review/ml-service.md`.
 
 ## Commands
-- `make ml-setup`, `make ml` (port 8000, fake models), `make test-ml` (ruff, then pytest).
+- `make ml-setup`, `make ml` (port 8000, fake models), `make test-ml` (ruff, then pytest; fakes only).
+- Real models: `make ml-models` (installs the `models` group and fetches the pinned files, about 1.9 GB), `make ml-real` (the service with them), `make test-ml-models` (the tests in `tests/models/`), `make ml-smoke FILE=<video or directory> [OUT=results.jsonl]` (the pipeline on local videos, with timings).
 - Run `uv` with `PYTHONPATH` unset (`env -u PYTHONPATH uv …`, as the Makefile does). This machine has ROS installed, whose `PYTHONPATH` loads its pytest plugins and fails the run with `No module named 'yaml'`.
-- `uv add <pkg>` / `uv add --group dev <pkg>` to add dependencies; commit `uv.lock`.
+- `uv add <pkg>` / `uv add --group dev <pkg>` / `uv add --group models <pkg>` to add dependencies; commit `uv.lock`. `uv lock` checks every package has wheels for Linux x86_64 and aarch64; don't add one that doesn't.
 
 ## Rules
 - **Work endpoints are plain `def`, never `async def`.** FastAPI runs them in its thread pool, so the event loop stays free for `/health` and for refusing a second request (I36). An `async def` doing CPU work would block both.
@@ -18,5 +19,9 @@ The ML service (ADR 0003, amended for Phase 1b). The project-wide rules are in t
 - **No character limits on text fields.** Phoenix counts graphemes, which can be many code points each. The request is capped in bytes (`BodyLimit`), and texts are cut before embedding.
 - **CPU time adds up across threads.** A `prlimit --cpu` (or any CPU budget) equal to wall-clock seconds kills a multi-threaded ffmpeg early. The wall-clock timeout enforces the deadline; the CPU limit is the time left times the usable CPUs.
 - **`taxonomy.json` is generated** (`mix tspec.export_taxonomy`); edit `prompts.json` instead. Topics with `model: false` are never scored.
+- **Models come only from `models.json`, loaded in `backends/real.py`.** To change one, run `python -m tspec_ml.models pin …` (it writes the entry from the Hub's metadata) and review the diff. Weights are safetensors or CTranslate2: never `torch.load`, never a pickle (`.bin`, `.pt`, `.pth`, `.pkl`), never `trust_remote_code=True`, always `local_files_only=True` (I39, U16).
+- **Bump `ADAPTER` in `backends/real.py`** whenever how a model is used changes its embeddings (a prefix, pooling, the windows, image handling). It's part of every model id, so old and new embeddings are never compared. Prompt wording and image templates live in `prompts.json` instead, versioned by `prompts_version`.
+- **Give the transcriber samples, not files.** faster-whisper decodes a path with libav, in this process and outside `prlimit`; `real.read_wav` reads the PCM ffmpeg wrote.
+- **torch and transformers stay out of everything but `backends/real.py`**, imported inside functions: tests and CI don't install the `models` group.
 - **The contract** is `tspec_ml/schemas.py`, with examples in `contract/`. Change both together; Phoenix's tests read the same files.
-- **Tests:** media fixtures are generated with ffmpeg in `tests/conftest.py`, and served through `httpx.MockTransport`, so tests never touch the network. A test that needs a request genuinely in progress uses a real uvicorn server and a backend that waits on an event (`test_busy.py`).
+- **Tests:** the real-model tests in `tests/models/` are marked `models` and run only with `-m models`; their fixtures (public-domain photos and speech) are listed in `tests/models/fixtures/README.md`. Media fixtures are generated with ffmpeg in `tests/conftest.py`, and served through `httpx.MockTransport`, so tests never touch the network. A test that needs a request genuinely in progress uses a real uvicorn server and a backend that waits on an event (`test_busy.py`).

@@ -52,16 +52,31 @@ ERRORS = {
 }
 
 
+def _backends(settings: Settings) -> Backends:
+    if settings.backend == "real":
+        # Imported only here: torch and transformers are in the `models`
+        # dependency group, which tests and CI don't install.
+        from .backends import real
+
+        return real.load(settings)
+    return fake.backends()
+
+
 def create_app(
     settings: Settings | None = None,
     backends: Backends | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
-    backends = backends or fake.backends()
+    backends = backends or _backends(settings)
     taxonomy = taxonomy_mod.load(ROOT)
     label_policy = policy.load(POLICY, taxonomy)
-    scorer = scoring.Scorer(backends, taxonomy, settings.max_text_chars)
+    scorer = scoring.Scorer(
+        backends,
+        taxonomy,
+        settings.max_text_chars,
+        cache_dir=settings.model_dir / "cache" if settings.backend == "real" else None,
+    )
     fetcher = Fetcher(settings, transport)
     runner = ffmpeg.Runner(ffmpeg.Tools.find(), settings)
     flight = SingleFlight()
@@ -136,6 +151,7 @@ def create_app(
                 {"caption": req.caption, "body": req.body, "transcript": req.transcript},
                 req.frames.embeddings if req.frames else None,
                 req.frames.model if req.frames else None,
+                deadline_for(settings, None, req.deadline_ms),
             )
             return ScoreResponse(
                 content_id=req.content_id,
