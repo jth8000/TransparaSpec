@@ -30,8 +30,8 @@ def test_every_run_goes_through_prlimit():
     deadline = Deadline(9.5, clock=lambda: 0.0)
     cmd = runner(cpus=4).command("/usr/bin/ffmpeg", ["-version"], deadline)
     assert cmd[0].endswith("prlimit")
-    assert cmd[1:4] == ["--cpu=39", f"--as={4 * 1024**3}", "--"]
-    assert cmd[4:] == ["/usr/bin/ffmpeg", "-version"]
+    assert cmd[1:5] == ["--cpu=39", f"--as={4 * 1024**3}", "--core=0", "--"]
+    assert cmd[5:] == ["/usr/bin/ffmpeg", "-version"]
 
 
 def test_a_multithreaded_run_is_stopped_by_the_deadline_not_the_cpu_limit():
@@ -50,12 +50,22 @@ def test_a_multithreaded_run_is_stopped_by_the_deadline_not_the_cpu_limit():
     assert time.monotonic() - start >= 1.4
 
 
-def test_a_tool_killed_by_a_signal_is_retryable_not_bad_media():
+@pytest.mark.parametrize("sig", ["KILL", "XCPU", "TERM"])
+def test_a_tool_killed_by_a_signal_is_retryable_not_bad_media(sig):
     # The OOM killer, an operator or the CPU backstop: nothing to do with the
     # media, so it mustn't become a permanent media_decode_failed.
     r = runner()
-    with pytest.raises(ffmpeg.MediaToolKilled, match="killed by SIGKILL"):
-        r.run(shutil.which("sh"), ["-c", "kill -KILL $$"], Deadline(10), "probe")
+    with pytest.raises(ffmpeg.MediaToolKilled, match=f"killed by SIG{sig}"):
+        r.run(shutil.which("sh"), ["-c", f"kill -{sig} $$"], Deadline(10), "probe")
+
+
+@pytest.mark.parametrize("sig", ["SEGV", "BUS", "ABRT", "FPE", "ILL"])
+def test_a_tool_that_crashes_fails_for_good(sig):
+    # A crash on a given file happens again on every retry: retrying would
+    # spend a whole deadline each time, up to the job's last attempt.
+    r = runner()
+    with pytest.raises(ffmpeg.MediaToolCrashed, match=f"crashed with SIG{sig}"):
+        r.run(shutil.which("sh"), ["-c", f"kill -{sig} $$"], Deadline(10), "probe")
 
 
 def test_the_address_space_limit_is_real():

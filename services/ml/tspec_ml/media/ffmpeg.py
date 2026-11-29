@@ -14,10 +14,19 @@ torch's threads, once real models load). The limits:
   just the remaining seconds killed multi-threaded decodes early, and the
   kill looked like corrupt media.)
 * `--as`: address space, generous (ffmpeg reserves much more than it uses).
+* `--core=0`: no core files. A crash would otherwise dump a process of up to
+  `--as` bytes, holding decoded frames of someone's video, on every retry.
 
-A tool killed by a signal (the CPU backstop, the OOM killer, an operator) is
-`MediaToolKilled`, retryable; only a tool that exits with an error is
-`MediaDecodeFailed`, permanent for that input.
+How a tool ends decides whether the job may retry:
+
+* it exits with an error: `MediaDecodeFailed`, permanent for that input;
+* it crashes (`CRASH_SIGNALS`): `MediaToolCrashed`, permanent too. A crash
+  on a given input happens again on every retry, so retrying would only
+  burn deadlines; a spike of these points at ffmpeg itself (a bug, or a
+  build the CPU can't run), and the re-extract backfill recovers them;
+* any other signal is something done to the tool (the CPU backstop's
+  SIGKILL, the OOM killer, an operator's SIGTERM): `MediaToolKilled`,
+  retryable, since it says nothing about the media.
 
 Inputs are files `hls.fetch_streams` wrote, read with the protocol allowlist
 `file` and an explicit format, so ffmpeg can neither fetch nor treat a
@@ -44,6 +53,18 @@ class MediaDecodeFailed(Exception):
 
 class MediaToolKilled(Exception):
     """ffmpeg or ffprobe was killed by a signal, which says nothing about the media."""
+
+
+class MediaToolCrashed(Exception):
+    """ffmpeg or ffprobe crashed on this input, and would again."""
+
+
+# Signals a process raises against itself when it fails: a bad memory access,
+# an abort (a failed assertion, a detected heap corruption), a division by
+# zero, an instruction the CPU doesn't have.
+CRASH_SIGNALS = frozenset(
+    {signal.SIGSEGV, signal.SIGBUS, signal.SIGABRT, signal.SIGFPE, signal.SIGILL}
+)
 
 
 class NoVideoStream(Exception):
@@ -93,6 +114,7 @@ class Runner:
             self.tools.prlimit,
             f"--cpu={cpu_seconds}",
             f"--as={self._address_space}",
+            "--core=0",
             "--",
             tool,
             *args,
@@ -110,7 +132,10 @@ class Runner:
             raise DeadlineExceeded(stage) from e
         name = Path(tool).name
         if proc.returncode < 0:
-            raise MediaToolKilled(f"{name} killed by {_signal_name(-proc.returncode)}")
+            sig = -proc.returncode
+            if sig in CRASH_SIGNALS:
+                raise MediaToolCrashed(f"{name} crashed with {_signal_name(sig)}")
+            raise MediaToolKilled(f"{name} killed by {_signal_name(sig)}")
         if proc.returncode != 0:
             tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-3:]
             raise MediaDecodeFailed(f"{name} exited {proc.returncode}: {' | '.join(tail)}")

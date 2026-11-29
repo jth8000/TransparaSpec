@@ -18,5 +18,12 @@ The codes: 400 `media_url_not_allowed`; 401 `unauthorized`; 409
 `frame_model_mismatch`; 413 `request_too_large` (the body is capped in
 bytes, not texts in characters: each text is cut before it's embedded);
 422 `invalid_request`, `unsupported_media`, `media_too_large`,
-`media_decode_failed`, `no_video`; 500 `media_tool_killed`, `internal`;
-502 `media_fetch_failed`; 503 `busy`; 504 `deadline_exceeded`.
+`media_decode_failed`, `media_tool_crashed`, `no_video`; 500
+`media_tool_killed`, `internal`; 502 `media_fetch_failed`; 503 `busy`; 504
+`deadline_exceeded`.
+
+ffmpeg killed by a signal from outside (`media_tool_killed`: the CPU
+backstop, the OOM killer, an operator) is retryable. ffmpeg crashing
+(`media_tool_crashed`: SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL) is not: it
+would crash again on the same input. A spike of crashes points at ffmpeg
+rather than the media.

@@ -43,6 +43,7 @@ ERRORS = {
     UnsupportedPlaylist: (422, "unsupported_media"),
     MediaTooLarge: (422, "media_too_large"),
     ffmpeg.MediaDecodeFailed: (422, "media_decode_failed"),
+    ffmpeg.MediaToolCrashed: (422, "media_tool_crashed"),
     ffmpeg.NoVideoStream: (422, "no_video"),
     scoring.FrameModelMismatch: (409, "frame_model_mismatch"),
     ffmpeg.MediaToolKilled: (500, "media_tool_killed"),

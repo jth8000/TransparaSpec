@@ -1,9 +1,12 @@
+import dataclasses
 import time
 
+import pytest
 from conftest import AUTH, CONTENT_ID, extract_body
 
 from tspec_ml.backends import fake
 from tspec_ml.backends.base import TranscriptResult
+from tspec_ml.media import ffmpeg
 
 
 def post(client, body):
@@ -81,6 +84,28 @@ def test_the_service_gives_up_at_the_clients_deadline(make_client):
     assert r.status_code == 504
     assert r.json()["error"] == "deadline_exceeded"
     assert "transcribe" in r.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("sig", "status", "error", "detail"),
+    [
+        ("SEGV", 422, "media_tool_crashed", "ffprobe crashed with SIGSEGV"),
+        ("KILL", 500, "media_tool_killed", "ffprobe killed by SIGKILL"),
+    ],
+)
+def test_a_crash_is_permanent_and_a_kill_is_retryable(
+    make_client, monkeypatch, tmp_path, sig, status, error, detail
+):
+    # ffprobe, the first tool to run, replaced by one that dies by the signal.
+    tool = tmp_path / "ffprobe"
+    tool.write_text(f"#!/bin/sh\nkill -{sig} $$\n")
+    tool.chmod(0o755)
+    real = ffmpeg.Tools.find()
+    fake_tools = dataclasses.replace(real, ffprobe=str(tool))
+    monkeypatch.setattr(ffmpeg.Tools, "find", classmethod(lambda cls: fake_tools))
+
+    r = post(make_client(), extract_body("muxed/index.m3u8"))
+    assert (r.status_code, r.json()) == (status, {"error": error, "detail": detail})
 
 
 def test_requests_are_validated(client):
