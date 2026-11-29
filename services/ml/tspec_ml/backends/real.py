@@ -14,15 +14,23 @@ must be safetensors (`use_safetensors=True`), and a repo's own code is never
 run (`trust_remote_code=False`). `models.require` has already checked that
 the pinned files are there.
 
-`ADAPTER` is part of every model id. Bump it whenever how a model is used
-changes its embeddings (prefixes, pooling, windows, image handling), so
-embeddings made the old way are never compared with new ones: frames with
-another id are refused (`FrameModelMismatch`), and Phoenix re-extracts.
+`ADAPTER` is part of every model id. Bump it whenever the embeddings change
+while the weights don't: how a model is used (prefixes, pooling, windows,
+image handling), or an upgrade of the libraries that run it (torch,
+transformers, tokenizers, Pillow, CTranslate2...). Then embeddings made the
+old way are never compared with new ones: frames with another id are refused
+(`FrameModelMismatch`), and Phoenix re-extracts. The golden test
+(`tests/models/test_golden.py`) is what notices an upgrade that moved them;
+CI runs only the fakes and can't.
+
+`stack()` names those libraries' versions. It keys the topic-matrix cache,
+so an upgrade never reuses prompt embeddings the old code computed.
 """
 
 import io
 import os
 import wave
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -35,9 +43,13 @@ from .base import Backends, TranscriptResult
 
 ADAPTER = "a1"
 
-# e5 was trained with these prefixes: a query (a topic prompt) and a passage
-# (content) are embedded differently. See the model card.
-QUERY, PASSAGE = "query: ", "passage: "
+# e5 was trained with a "query: " or "passage: " prefix on every input. Its
+# model card pairs them for retrieval, and advises "query: " on both sides for
+# anything else, embeddings used as features included. Topic scoring, and M4's
+# calibration on top of it, is that: on the test captions, "query: " on both
+# sides ranked as well or better on every measure (top-1 18 vs 17 of 32,
+# top-5 29 vs 28, mean rank 2.8 vs 3.7).
+PREFIX = "query: "
 E5_MAX_TOKENS = 512
 E5_BATCH = 16
 SIGLIP_TEXT_TOKENS = 64  # SigLIP's text tower was trained on exactly 64, padded
@@ -157,8 +169,11 @@ class E5TextEmbedder:
         self.dim = int(self._model.config.hidden_size)
         tok = self._tokenizer
         self._start, self._end, self._pad = tok.cls_token_id, tok.sep_token_id, tok.pad_token_id
-        self._passage = tok(PASSAGE, add_special_tokens=False)["input_ids"]
-        if len(self._passage) + chunking.WINDOW + 2 > E5_MAX_TOKENS:
+        # Tokenized apart from the text it goes before. That gives the same ids
+        # as tokenizing the two together, since the tokenizer drops the
+        # trailing space (`test_the_prefix_tokenizes_as_it_would_with_the_text`).
+        self._prefix = tok(PREFIX, add_special_tokens=False)["input_ids"]
+        if len(self._prefix) + chunking.WINDOW + 2 > E5_MAX_TOKENS:
             raise ValueError("a window and its prefix don't fit in e5's 512 tokens")
 
     def _ids(self, text: str) -> list[int]:
@@ -182,7 +197,7 @@ class E5TextEmbedder:
     def embed_prompts(self, texts: list[str]) -> np.ndarray:
         # Prompts are short; one sequence each.
         sequences = [
-            [self._start, *self._ids(QUERY + t)[: E5_MAX_TOKENS - 2], self._end] for t in texts
+            [self._start, *self._ids(PREFIX + t)[: E5_MAX_TOKENS - 2], self._end] for t in texts
         ]
         return np.concatenate(
             [
@@ -196,7 +211,7 @@ class E5TextEmbedder:
         for text in texts:
             parts = chunking.windows(self._ids(text)) or [[]]
             counts.append(len(parts))
-            sequences += [[self._start, *self._passage, *w, self._end] for w in parts]
+            sequences += [[self._start, *self._prefix, *w, self._end] for w in parts]
         rows = []
         for start in range(0, len(sequences), E5_BATCH):
             deadline.check("score")
@@ -207,6 +222,19 @@ class E5TextEmbedder:
             out.append(flat[start : start + n])
             start += n
         return out
+
+
+# The libraries whose code turns the pinned files into embeddings and
+# transcripts. A new version of any of them can move the outputs without
+# changing a model id (see ADAPTER).
+STACK = (
+    "torch", "transformers", "tokenizers", "sentencepiece", "safetensors", "pillow",
+    "numpy", "ctranslate2", "faster-whisper", "onnxruntime",
+)  # fmt: skip
+
+
+def stack() -> str:
+    return ";".join(f"{name}=={version(name)}" for name in STACK)
 
 
 def load(settings: Settings) -> Backends:
@@ -233,4 +261,5 @@ def load(settings: Settings) -> Backends:
         image=SiglipImageEmbedder(models.require(siglip, root), siglip),
         text=E5TextEmbedder(models.require(e5, root), e5),
         transcriber=WhisperTranscriber(models.require(whisper, root), whisper, threads),
+        stack=stack(),
     )

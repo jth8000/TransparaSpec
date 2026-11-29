@@ -17,8 +17,8 @@ embeddings are stored, so other summaries, new prompts or a new policy can
 be computed later without fetching the video again.
 
 The topic matrices take a while to compute with real models (thousands of
-prompts), so they can be cached on disk, keyed by the model and the prompts'
-version.
+prompts), so they can be cached on disk, keyed by the model, the prompts'
+version and the versions of the libraries that ran the model.
 """
 
 import hashlib
@@ -91,7 +91,9 @@ class Scorer:
         ]
         text_prompts = [list(t.prompts) for t in topics]
         # The slugs are in the key too: the matrix's rows are in their order.
-        key = taxonomy.version + "\0" + ",".join(self.slugs)
+        # So are the libraries' versions: an upgrade can change the embeddings
+        # without changing a model id.
+        key = taxonomy.version + "\0" + backends.stack + "\0" + ",".join(self.slugs)
         self.image_topics = _cached(
             cache_dir,
             f"image\0{backends.image.model_id}\0{key}",

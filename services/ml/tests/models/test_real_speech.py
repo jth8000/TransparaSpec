@@ -1,27 +1,11 @@
-import subprocess
 import time
 import wave
-from pathlib import Path
 
 import pytest
-from conftest import FFMPEG
 
 from tspec_ml.limits import Deadline, DeadlineExceeded
 
 pytestmark = pytest.mark.models
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture
-def speech(tmp_path) -> Path:
-    # As ffmpeg.extract_audio writes it: 16 kHz mono 16-bit PCM.
-    wav = tmp_path / "speech.wav"
-    subprocess.run(
-        [FFMPEG, "-v", "error", "-i", str(FIXTURES / "gettysburg.opus"),
-         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
-        check=True,
-    )  # fmt: skip
-    return wav
 
 
 def test_speech_is_transcribed_with_its_language(real_backends, speech):

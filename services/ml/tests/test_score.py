@@ -144,3 +144,21 @@ def test_image_prompts_go_through_every_template(make_client):
     assert "a photo of Cooking." in seen
     assert "a video frame showing Cooking." in seen
     assert "Cooking" not in seen
+
+
+def test_a_library_upgrade_never_reuses_the_cached_topics(tmp_path):
+    # Same model ids, other library versions: the embeddings may differ, so
+    # the cache must not hand back the old ones.
+    taxonomy = load(ROOT)
+    calls = []
+
+    class Counting(fake.FakeTextEmbedder):
+        def embed_prompts(self, texts):
+            calls.append(len(texts))
+            return super().embed_prompts(texts)
+
+    for stack in ("torch==2.15.0", "torch==2.15.0", "torch==2.16.0"):
+        backends = fake.backends()
+        backends.text, backends.stack = Counting(), stack
+        Scorer(backends, taxonomy, 20_000, cache_dir=tmp_path)
+    assert len(calls) == 2

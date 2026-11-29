@@ -223,6 +223,15 @@ def real_backends(real_settings):
 
 
 @pytest.fixture(scope="session")
+def speech(tmp_path_factory) -> Path:
+    """The LibriVox clip, as `ffmpeg.extract_audio` writes audio: 16 kHz mono PCM."""
+    wav = tmp_path_factory.mktemp("speech") / "speech.wav"
+    clip = Path(__file__).parent / "models" / "fixtures" / "gettysburg.opus"
+    _ffmpeg("-i", str(clip), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav))
+    return wav
+
+
+@pytest.fixture(scope="session")
 def real_scorer(real_backends, real_settings):
     from tspec_ml.scoring import Scorer
 

@@ -57,6 +57,10 @@ class Backends:
     image: ImageEmbedder
     text: TextEmbedder
     transcriber: Transcriber
+    # The versions of the libraries that run the models (`real.stack()`):
+    # part of the topic-matrix cache key, since an upgrade can move
+    # embeddings without changing a model id.
+    stack: str = "fake"
 
     def versions(self) -> dict[str, str]:
         return {
