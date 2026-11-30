@@ -66,7 +66,7 @@ TransparaSpec (T-Spec) is a social/short-video platform. The team is the user pl
 - `cd apps/server && mix tspec.seed_demo`: demo creators and topic-labeled content for For You (dev, idempotent)
 - `make test`: `make mutation-patterns`, `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix test --warnings-as-errors`, client `tsc` + `expo lint` + `jest`, `make test-ml` (ruff + pytest), and `make api-check`
 - `make ml-setup` / `make ml` (ML service on :8000, fake models, fetching from LocalProvider) / `make test-ml`
-- `make ml-models` (the real models: installs torch and friends, fetches about 1.9 GB of pinned, hash-checked files) / `make ml-real` (the service with them) / `make test-ml-models` / `make ml-smoke FILE=<video or directory>`
+- `make ml-models` (the real models: installs torch and friends, fetches about 1.9 GB of pinned, hash-checked files) / `make ml-real` (the service with them) / `make test-ml-models` (CI's `ML models` workflow runs these on x86_64 and aarch64 when `services/ml` changes) / `make ml-smoke FILE=<video or directory>`
 - `cd apps/server && mix tspec.export_taxonomy`: rewrite `services/ml/taxonomy.json` after a taxonomy migration (a test fails until you do)
 - `make e2e`: Playwright web flow. It reads sign-in codes from `GET /dev/mailbox/json`.
 - `make security`: `mix hex.audit`, Sobelow, the npm advisory check and `pip-audit` for the ML service. Needs the network; CI runs it on every push and weekly.

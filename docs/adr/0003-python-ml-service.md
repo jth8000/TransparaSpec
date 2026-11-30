@@ -62,7 +62,7 @@ Three open models, all on the CPU, all multilingual where it matters:
 
 **Long texts are read in windows.** e5 reads at most 512 tokens, so a text is embedded in windows of 400 tokens, and a transcript is scored both by the mean of its windows and by each topic's best window.
 
-**The models are swappable.** A model id names the commit and how the service uses it, so a change is visible in everything stored, and frames from another image model are refused until re-extracted. Which models are best is for M4's evaluation on labeled clips (SigLIP 2, Whisper base); M2 picks sensible defaults. An upgrade of the libraries that run the models can move their outputs too, so a golden test of the outputs gates those upgrades, and a change means a new adapter tag in every id.
+**The models are swappable.** A model id names the commit and how the service uses it, so a change is visible in everything stored, and frames from another image model are refused until re-extracted. Which models are best is for M4's evaluation on labeled clips (SigLIP 2, Whisper base); M2 picks sensible defaults. An upgrade of the libraries that run the models can move their outputs too, so a golden test of the outputs, run in CI on x86_64 and aarch64, gates those upgrades. A change means a new adapter tag in the id of each model whose outputs moved, and only those: new frame embeddings cost a re-extraction of every video, new text embeddings only a re-score.
 
 **Resources.** About 1.7 GB of memory with all three loaded. On the development machine a 161 s video with continuous speech takes 13 s. A 4 GB Raspberry Pi 4B would be tight, which the Phase 2 placement decision weighs (`make ml-smoke` prints the numbers).
 
