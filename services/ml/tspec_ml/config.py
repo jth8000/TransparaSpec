@@ -1,5 +1,6 @@
 """Settings, read from `TSPEC_ML_*` environment variables."""
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -20,7 +21,16 @@ class Settings(BaseSettings):
     # Plain http is for dev (LocalProvider). Production is https only.
     allow_http: bool = False
 
-    backend: Literal["fake"] = "fake"
+    # `fake` (tests, CI, `make ml`) or `real` (`make ml-real`): the models
+    # pinned in models.json, from `model_dir` (`make ml-models` fills it).
+    backend: Literal["fake", "real"] = "fake"
+    model_dir: Path = Path(__file__).resolve().parent.parent / "models"
+    # Whisper small by default; base is about three times faster and less
+    # accurate, for a CPU that can't keep up (see `make ml-smoke`'s timings).
+    whisper: Literal["whisper-small", "whisper-base"] = "whisper-small"
+    # Threads for the models. Unset: every CPU the process may use, since the
+    # service runs one request at a time.
+    threads: int | None = Field(default=None, gt=0)
 
     # Limits on what one request may fetch and decode. Videos are at most
     # 180 s (TSpec.Video.max_duration_seconds/0); the rest is slack.

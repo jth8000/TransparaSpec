@@ -63,6 +63,9 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Install ffmpeg (media fixtures and extraction)
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The lock must match pyproject.toml, models group included, so a
+      # dependency change can't skip the aarch64 wheel check `uv lock` does.
+      - run: uv lock --check
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .

@@ -48,3 +48,26 @@ def test_prompts_and_version_follow_the_file(copy):
     after = load(copy)
     assert after.by_slug()["cooking"].prompts == ("Cooking", "recipes")
     assert after.version != before
+
+
+def edit_templates(root, templates):
+    path = root / "prompts.json"
+    data = json.loads(path.read_text())
+    data["image_templates"] = templates
+    path.write_text(json.dumps(data))
+
+
+def test_image_templates_are_part_of_the_version(copy):
+    before = load(copy)
+    assert before.image_templates == ("a photo of {}.", "a video frame showing {}.")
+    edit_templates(copy, ["a picture of {}."])
+    after = load(copy)
+    assert after.image_templates == ("a picture of {}.",)
+    assert after.version != before.version
+
+
+@pytest.mark.parametrize("templates", [[], ["a photo"], ["{} and {}"], ["{name}"], [3]])
+def test_a_broken_image_template_fails_at_startup(copy, templates):
+    edit_templates(copy, templates)
+    with pytest.raises(ValueError, match="image_templates"):
+        load(copy)

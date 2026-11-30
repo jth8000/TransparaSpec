@@ -14,8 +14,14 @@ sine tone), in four layouts:
 
 `MediaHost` serves them over an `httpx.MockTransport` as
 `https://media.test/...`, and can add redirects and other routes.
+
+The real models (`real_backends`, `real_scorer`) load once per session, for
+the tests in `tests/models/`, which run only with `-m models` (`make
+test-ml-models`). They skip, with the reason, when the `models` dependency
+group isn't installed or the pinned files haven't been fetched.
 """
 
+import importlib.util
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -25,8 +31,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tspec_ml import models
 from tspec_ml.config import Settings
-from tspec_ml.main import create_app
+from tspec_ml.main import ROOT, create_app
+from tspec_ml.taxonomy import load
 
 SECRET = "test-secret-0123456789abcdef-0123456789"
 AUTH = {"Authorization": f"Bearer {SECRET}"}
@@ -186,3 +194,47 @@ def extract_body(path: str, **extra) -> dict:
         "duration_ms": 3000,
         **extra,
     }
+
+
+def _models_not_ready() -> str | None:
+    if importlib.util.find_spec("torch") is None:
+        return "the models dependency group isn't installed: run `make ml-models`"
+    manifest = models.load_manifest()
+    for name in ("whisper-small", "siglip", "e5"):
+        try:
+            models.require(manifest[name], ROOT / "models")
+        except models.ModelsMissing as e:
+            return str(e)
+    return None
+
+
+@pytest.fixture(scope="session")
+def real_settings() -> Settings:
+    if reason := _models_not_ready():
+        pytest.skip(reason)
+    return make_settings(backend="real")
+
+
+@pytest.fixture(scope="session")
+def real_backends(real_settings):
+    from tspec_ml.backends import real
+
+    return real.load(real_settings)
+
+
+@pytest.fixture(scope="session")
+def speech(tmp_path_factory) -> Path:
+    """The LibriVox clip, as `ffmpeg.extract_audio` writes audio: 16 kHz mono PCM."""
+    wav = tmp_path_factory.mktemp("speech") / "speech.wav"
+    clip = Path(__file__).parent / "models" / "fixtures" / "gettysburg.opus"
+    _ffmpeg("-i", str(clip), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav))
+    return wav
+
+
+@pytest.fixture(scope="session")
+def real_scorer(real_backends, real_settings):
+    from tspec_ml.scoring import Scorer
+
+    return Scorer(
+        real_backends, load(ROOT), real_settings.max_text_chars, real_settings.model_dir / "cache"
+    )

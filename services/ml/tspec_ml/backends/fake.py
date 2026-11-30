@@ -4,6 +4,10 @@ They compute nothing meaningful about images or speech, but they're stable
 and cheap, and the text embedder is a bag of hashed words, so a caption that
 names a topic scores that topic highest: enough to exercise the pipeline
 end to end (`mix tspec.seed_demo` captions name their topic).
+
+The text embedder cuts texts into windows of `FAKE_WINDOW` words, with the
+same `chunking.windows` the real one applies to tokens, so tests reach the
+multi-window paths with short texts.
 """
 
 import hashlib
@@ -13,10 +17,13 @@ from pathlib import Path
 
 import numpy as np
 
+from ..chunking import windows
 from ..limits import Deadline
 from .base import Backends, TranscriptResult
 
 DIM = 64
+FAKE_WINDOW = 50
+FAKE_OVERLAP = 10
 
 
 def _vector(key: str) -> np.ndarray:
@@ -56,8 +63,14 @@ class FakeTextEmbedder:
     def embed_prompts(self, texts: list[str]) -> np.ndarray:
         return _bag_of_words(texts, "text")
 
-    def embed_texts(self, texts: list[str]) -> np.ndarray:
-        return _bag_of_words(texts, "text")
+    def embed_chunks(self, texts: list[str], deadline: Deadline) -> list[np.ndarray]:
+        deadline.check("score")
+        out = []
+        for text in texts:
+            words = re.findall(r"[a-z0-9]+", text.lower())
+            parts = [" ".join(w) for w in windows(words, FAKE_WINDOW, FAKE_OVERLAP)] or [""]
+            out.append(_bag_of_words(parts, "text"))
+        return out
 
 
 class FakeTranscriber:

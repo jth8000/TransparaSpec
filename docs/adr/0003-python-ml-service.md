@@ -45,6 +45,24 @@ Planning Phase 1b changed the contract above, and settled where the service runs
 
 **The service fetches media itself, from allowlisted hosts.** It reads HLS playlists itself, checks every URL against an allowlist, and gives ffmpeg only local files under CPU, memory and time limits. Video bytes still never pass through Phoenix. The review packet covers it ([`docs/review/ml-service.md`](../review/ml-service.md)).
 
-**Labels start in shadow mode.** Model labels reach `content_topics` only for topics whose labels pass an evaluation, and the label policy starts with none enabled. That is decided in ADR 0016 (Phase 1b M2).
+**Labels start in shadow mode.** Model labels reach `content_topics` only for topics whose labels pass an evaluation, and the label policy starts with none enabled. That is decided in ADR 0016 (Phase 1b M3), and the evaluation and calibration come in M4.
 
 **Where it runs.** In development, on the same machine as Phoenix and Postgres (`make ml`). Production placement (a Fly machine, or other hardware) is decided with the Phase 2 deploy. The service avoids x86-only dependencies so either stays possible.
+
+## Amendment (Phase 1b M2): the models
+Three open models, all on the CPU, all multilingual where it matters:
+
+| Role | Model | Licence | Why |
+|---|---|---|---|
+| Transcripts | Whisper small, as faster-whisper (CTranslate2, int8); Whisper base for a slow CPU | MIT | Many languages; int8 on the CPU transcribes a three-minute video in seconds on a desktop. |
+| Frames | SigLIP base (patch16, 224) | Apache-2.0 | Matches images to text with no training; its text tower embeds the topic prompts. SigLIP 2 is twice the size, for its vocabulary. |
+| Text | multilingual-e5-small | MIT | Small (384 dimensions), and English topic prompts match captions and transcripts in other languages. |
+
+**Each is pinned and hash-checked.** `services/ml/models.json` names a full commit and every file with its sha256; `make ml-models` fetches only those, and the service loads them offline. Weights are safetensors or CTranslate2's format, never pickles. This is a supply-chain input like a dependency, covered in the review packet (I39, U16).
+
+**Long texts are read in windows.** e5 reads at most 512 tokens, so a text is embedded in windows of 400 tokens, and a transcript is scored both by the mean of its windows and by each topic's best window.
+
+**The models are swappable.** A model id names the commit and how the service uses it, so a change is visible in everything stored, and frames from another image model are refused until re-extracted. Which models are best is for M4's evaluation on labeled clips (SigLIP 2, Whisper base); M2 picks sensible defaults. An upgrade of the libraries that run the models can move their outputs too, so a golden test of the outputs gates those upgrades, and a change means a new adapter tag in every id.
+
+**Resources.** About 1.7 GB of memory with all three loaded. On the development machine a 161 s video with continuous speech takes 13 s. A 4 GB Raspberry Pi 4B would be tight, which the Phase 2 placement decision weighs (`make ml-smoke` prints the numbers).
+

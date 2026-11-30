@@ -1,5 +1,9 @@
 {
-  "_about": "Per-topic prompt text for the ML service, keyed by slug (see tspec_ml/taxonomy.py). Topics not listed are scored by their name alone. Synonyms are refined against eval clips in Phase 1b's M2.",
+  "_about": "Per-topic prompt text for the ML service, keyed by slug (see tspec_ml/taxonomy.py). Topics not listed are scored by their name alone. Synonyms are refined against eval clips in Phase 1b's M4.",
+  "image_templates": [
+    "a photo of {}.",
+    "a video frame showing {}."
+  ],
   "topics": {
     "auto-body-styles": {
       "model": false,

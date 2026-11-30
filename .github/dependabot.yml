@@ -23,6 +23,25 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # The libraries that turn the pinned model files into embeddings and
+      # transcripts. A new version can move every embedding without changing
+      # a model id, and CI runs only the fake models, so these get their own
+      # PR: run `make test-ml-models` (the golden test) before merging it, and
+      # if the outputs moved, bump ADAPTER (services/ml/AGENTS.md). A group
+      # takes a dependency before any group below it.
+      model-stack:
+        patterns:
+          - torch
+          - transformers
+          - tokenizers
+          - sentencepiece
+          - safetensors
+          - pillow
+          - numpy
+          - ctranslate2
+          - faster-whisper
+          - onnxruntime
+        update-types: [minor, patch]
       uv:
         update-types: [minor, patch]
 

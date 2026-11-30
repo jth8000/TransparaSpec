@@ -3,7 +3,8 @@
   "caption": "One-pot pasta #Cooking",
   "transcript": "today we're making a one-pot pasta",
   "frames": {
-    "model": "fake-image-v1",
+    "model": "google/siglip-base-patch16-224@7fd15f0689c7+a1",
     "embeddings": [[0.5, 0.5, 0.5, 0.5], [0.0, 0.6, 0.8, 0.0]]
-  }
+  },
+  "deadline_ms": 30000
 }

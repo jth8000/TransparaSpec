@@ -88,3 +88,8 @@ Where an experienced Elixir or distributed-systems reviewer is most likely to fi
 - **What we believe:** the service fetches only from hosts on `TSPEC_ML_ALLOWED_MEDIA_HOSTS` (I37), which in production will be the video provider's delivery domains. It doesn't check the addresses they resolve to.
 - **Why we're not sure:** if DNS for an allowlisted name pointed inside the private network, the service would fetch from there. That needs control of the provider's DNS, so we've judged it out of scope.
 - **What would settle it:** a reviewer's view, or resolving each host once and refusing private and link-local addresses.
+
+**U16. Loading a pinned model file runs nothing from it.**
+- **What we believe:** the service loads SigLIP and e5 from safetensors through transformers, with `use_safetensors=True` and `trust_remote_code=False`, and Whisper from CTranslate2's `model.bin`. safetensors is a header plus raw tensors, and CTranslate2's format is its own flat layout of weights; neither is a pickle, and no repo code is imported. The tokenizer files are JSON and sentencepiece models. The files are pinned by sha256 (I39), so they are the ones that were reviewed when pinned.
+- **Why we're not sure:** this rests on how those loaders are written, not on anything a test here can show: a bug in a parser (transformers, tokenizers, sentencepiece, CTranslate2) could still be reached by a crafted file. Pinning stops a file from changing; it doesn't make the pinned one safe if it was crafted before it was pinned.
+- **What would settle it:** a reviewer's view; running the service's model loading in the same sandbox as ffmpeg when the container is built (Phase 2); and keeping these packages current (`make security` audits them).

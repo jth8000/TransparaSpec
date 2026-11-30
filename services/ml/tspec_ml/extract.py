@@ -10,12 +10,15 @@ Stages, each checked against the request's deadline:
 
 The temporary directory is removed when the request ends, whatever happens:
 the service keeps no media and no transcripts.
+
+Stages 2 to 4 are `analyze`, which `cli.py` also runs on local files.
 """
 
 import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import UUID
 
 from .backends.base import Backends
 from .config import Settings
@@ -48,37 +51,63 @@ def extract_video(
     timings: dict[str, int] = {}
     with tempfile.TemporaryDirectory(prefix="tspec-ml-") as tmp:
         workdir = Path(tmp)
-
         with _timer(timings, "fetch"):
             streams = hls.fetch_streams(fetcher, req.media_url, workdir, settings, deadline)
+        return analyze(
+            req.content_id,
+            streams,
+            workdir=workdir,
+            settings=settings,
+            runner=runner,
+            backends=backends,
+            deadline=deadline,
+            timings=timings,
+        )
 
-        with _timer(timings, "probe"):
-            video = ffmpeg.probe(runner, streams.video, deadline)
-            audio_stream = streams.audio or streams.video
-            audio = ffmpeg.probe(runner, streams.audio, deadline) if streams.audio else video
-        if not video.has_video:
-            raise ffmpeg.NoVideoStream("no video stream")
-        duration_s = video.duration_s or streams.duration_s
 
-        with _timer(timings, "frames"):
-            stills = ffmpeg.extract_frames(
-                runner, streams.video, duration_s, settings, workdir / "frames", deadline
+def analyze(
+    content_id: UUID,
+    streams: hls.Streams,
+    *,
+    workdir: Path,
+    settings: Settings,
+    runner: ffmpeg.Runner,
+    backends: Backends,
+    deadline: Deadline,
+    timings: dict[str, int],
+) -> ExtractVideoResponse:
+    """Probe, frames and transcript, from streams already on local disk."""
+    with _timer(timings, "probe"):
+        video = ffmpeg.probe(runner, streams.video, deadline)
+        audio_stream = streams.audio or streams.video
+        audio = ffmpeg.probe(runner, streams.audio, deadline) if streams.audio else video
+    if not video.has_video:
+        raise ffmpeg.NoVideoStream("no video stream")
+    duration_s = video.duration_s or streams.duration_s
+
+    with _timer(timings, "frames"):
+        stills = ffmpeg.extract_frames(
+            runner, streams.video, duration_s, settings, workdir / "frames", deadline
+        )
+        deadline.check("frames")
+        embeddings = backends.image.embed_images([png for _, png in stills])
+
+    transcript = None
+    if audio.has_audio:
+        with _timer(timings, "transcribe"):
+            wav = ffmpeg.extract_audio(
+                runner, audio_stream, settings, workdir / "audio.wav", deadline
             )
-            deadline.check("frames")
-            embeddings = backends.image.embed_images([png for _, png in stills])
-
-        transcript = None
-        if audio.has_audio:
-            with _timer(timings, "transcribe"):
-                wav = ffmpeg.extract_audio(
-                    runner, audio_stream, settings, workdir / "audio.wav", deadline
-                )
-                result = backends.transcriber.transcribe(wav, deadline)
-                deadline.check("transcribe")
-                transcript = Transcript(text=result.text, language=result.language)
+            result = backends.transcriber.transcribe(wav, deadline)
+            deadline.check("transcribe")
+            transcript = Transcript(
+                text=result.text,
+                language=result.language,
+                model=backends.transcriber.model_id,
+            )
 
     return ExtractVideoResponse(
-        content_id=req.content_id,
+        content_id=content_id,
         extractor_version=EXTRACTOR_VERSION,
         has_audio=audio.has_audio,
         transcript=transcript,

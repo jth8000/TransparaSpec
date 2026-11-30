@@ -1,12 +1,16 @@
 {
   "contract": "1",
   "content_id": "0194f0a2-7c3e-7b8a-9a1d-3f5e6c7d8e9f",
-  "models": {"image": "fake-image-v1", "text": "fake-text-v1"},
+  "models": {
+    "image": "google/siglip-base-patch16-224@7fd15f0689c7+a1",
+    "text": "intfloat/multilingual-e5-small@614241f622f5+a1"
+  },
   "prompts_version": "3f9a1c2b7d4e",
   "policy_version": "v0",
   "raw_scores": {
     "caption": {"cooking": 0.612, "travel": -0.031},
     "transcript": {"cooking": 0.104, "travel": 0.012},
+    "transcript_max": {"cooking": 0.188, "travel": 0.035},
     "frames_mean": {"cooking": 0.087, "travel": 0.021},
     "frames_max": {"cooking": 0.144, "travel": 0.058}
   },
