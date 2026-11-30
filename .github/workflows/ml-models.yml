@@ -1,0 +1,55 @@
+name: ML models
+
+# The real-model tests (services/ml/tests/models), which CI's `ml` job skips:
+# they need the `models` dependency group and 1.9 GB of pinned model files.
+# They run whenever the ML service changes, its lock above all: Dependabot's
+# `model-stack` updates can move the outputs without changing a model id,
+# and the golden test is what notices (services/ml/AGENTS.md). On x86_64 and
+# on aarch64, the architecture of a Raspberry Pi.
+on:
+  pull_request:
+    paths: ["services/ml/**", ".github/workflows/ml-models.yml"]
+  # On main too, so pull requests can restore the model cache it saves.
+  push:
+    branches: [main]
+    paths: ["services/ml/**", ".github/workflows/ml-models.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/ml
+    env:
+      # Fail, rather than skip every test, if the models didn't install.
+      TSPEC_ML_REQUIRE_MODELS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          cache-suffix: models
+      - name: Install ffmpeg (the speech fixture)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # Only a shortcut for the download: `fetch` re-hashes every restored
+      # file against models.json and replaces any that doesn't match, so a
+      # cache entry is never trusted for its contents (I39).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            services/ml/models
+            !services/ml/models/cache
+          key: ml-models-${{ hashFiles('services/ml/models.json') }}
+      - run: uv sync --frozen --group models
+      - run: uv run --frozen --group models python -m tspec_ml.models fetch
+      # -rP: the golden test prints how far this CPU's outputs are from the
+      # committed ones.
+      - run: uv run --frozen --group models pytest -q -m models -rP

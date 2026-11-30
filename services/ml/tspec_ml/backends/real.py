@@ -14,14 +14,20 @@ must be safetensors (`use_safetensors=True`), and a repo's own code is never
 run (`trust_remote_code=False`). `models.require` has already checked that
 the pinned files are there.
 
-`ADAPTER` is part of every model id. Bump it whenever the embeddings change
-while the weights don't: how a model is used (prefixes, pooling, windows,
-image handling), or an upgrade of the libraries that run it (torch,
-transformers, tokenizers, Pillow, CTranslate2...). Then embeddings made the
-old way are never compared with new ones: frames with another id are refused
-(`FrameModelMismatch`), and Phoenix re-extracts. The golden test
-(`tests/models/test_golden.py`) is what notices an upgrade that moved them;
-CI runs only the fakes and can't.
+Each model's tag in `ADAPTERS` is part of its id. Bump a model's tag
+whenever its outputs change while its weights don't: how it's used (prefixes,
+pooling, windows, image handling), or an upgrade of the libraries that run it
+(torch, transformers, tokenizers, Pillow, CTranslate2...). Then outputs made
+the old way are never compared with new ones: frames with another id are
+refused (`FrameModelMismatch`), and Phoenix re-extracts. The golden test
+(`tests/models/test_golden.py`) is what notices an upgrade that moved them,
+and names the models whose tags to bump.
+
+The tags are per model because the models' outputs cost very different
+amounts to redo. New frame embeddings mean fetching and decoding every video
+again; text embeddings are re-scored from stored text. A change that moves
+only transcripts or text embeddings leaves SigLIP's id, and the stored
+frames, alone.
 
 `stack()` names those libraries' versions. It keys the topic-matrix cache,
 so an upgrade never reuses prompt embeddings the old code computed.
@@ -41,7 +47,8 @@ from ..limits import Deadline
 from ..media.ffmpeg import usable_cpus
 from .base import Backends, TranscriptResult
 
-ADAPTER = "a1"
+# Bump one when that model's outputs change (see above).
+ADAPTERS = {"transcriber": "a1", "image": "a1", "text": "a1"}
 
 # e5 was trained with a "query: " or "passage: " prefix on every input. Its
 # model card pairs them for retrieval, and advises "query: " on both sides for
@@ -57,8 +64,8 @@ PROMPT_BATCH = 64
 WHISPER_RATE = 16_000
 
 
-def model_id(model: models.Model) -> str:
-    return f"{model.repo}@{model.revision[:12]}+{ADAPTER}"
+def model_id(model: models.Model, role: str) -> str:
+    return f"{model.repo}@{model.revision[:12]}+{ADAPTERS[role]}"
 
 
 def read_wav(path: Path) -> np.ndarray:
@@ -84,7 +91,7 @@ class WhisperTranscriber:
     def __init__(self, path: Path, model: models.Model, threads: int):
         from faster_whisper import WhisperModel
 
-        self.model_id = model_id(model)
+        self.model_id = model_id(model, "transcriber")
         self._model = WhisperModel(
             str(path), device="cpu", compute_type="int8", cpu_threads=threads
         )
@@ -120,7 +127,7 @@ class SiglipImageEmbedder:
         from transformers import AutoProcessor, SiglipModel
 
         self._torch = torch
-        self.model_id = model_id(model)
+        self.model_id = model_id(model, "image")
         self._model = SiglipModel.from_pretrained(
             path, use_safetensors=True, local_files_only=True, trust_remote_code=False
         ).eval()
@@ -161,7 +168,7 @@ class E5TextEmbedder:
         from transformers import AutoModel, AutoTokenizer
 
         self._torch = torch
-        self.model_id = model_id(model)
+        self.model_id = model_id(model, "text")
         self._tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
         self._model = AutoModel.from_pretrained(
             path, use_safetensors=True, local_files_only=True, trust_remote_code=False
@@ -226,7 +233,7 @@ class E5TextEmbedder:
 
 # The libraries whose code turns the pinned files into embeddings and
 # transcripts. A new version of any of them can move the outputs without
-# changing a model id (see ADAPTER).
+# changing a model id (see ADAPTERS).
 STACK = (
     "torch", "transformers", "tokenizers", "sentencepiece", "safetensors", "pillow",
     "numpy", "ctranslate2", "faster-whisper", "onnxruntime",
