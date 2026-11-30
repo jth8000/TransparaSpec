@@ -6,7 +6,7 @@
    "transcriber": "Systran/faster-whisper-small@536b0662742c+a1"
   },
   "stack": "torch==2.15.0+cpu;transformers==5.24.1;tokenizers==0.23.3;sentencepiece==0.2.3;safetensors==0.8.0;pillow==13.0.0;numpy==2.5.5;ctranslate2==4.9.1;faster-whisper==1.2.1;onnxruntime==1.32.0",
-  "machine": "x86_64"
+  "cpu": "x86_64 AMD Ryzen 7 7700X 8-Core Processor"
  },
  "outputs": {
   "image": [

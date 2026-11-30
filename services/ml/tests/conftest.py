@@ -22,6 +22,7 @@ group isn't installed or the pinned files haven't been fetched.
 """
 
 import importlib.util
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -211,6 +212,10 @@ def _models_not_ready() -> str | None:
 @pytest.fixture(scope="session")
 def real_settings() -> Settings:
     if reason := _models_not_ready():
+        # CI's models workflow sets this, so a broken install fails there
+        # instead of skipping every test.
+        if os.environ.get("TSPEC_ML_REQUIRE_MODELS"):
+            pytest.fail(reason)
         pytest.skip(reason)
     return make_settings(backend="real")
 
