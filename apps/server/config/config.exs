@@ -36,12 +36,16 @@ config :tspec, TSpecWeb.Endpoint,
   pubsub_server: TSpec.PubSub,
   live_view: [signing_salt: "1wJyN9XA"]
 
+# pgvector's types, for the embeddings Phase 1b stores (TSpec.PostgrexTypes).
+config :tspec, TSpec.Repo, types: TSpec.PostgrexTypes
+
 # Background jobs (Postgres-backed). Queues per architecture.md; more are
-# added as phases land (ml, affinity, ranking, ledger, safety).
+# added as phases land (ledger, safety). `ml` runs one job at a time: the ML
+# service works on one request at a time, and refuses a second with 503.
 config :tspec, Oban,
   engine: Oban.Engines.Basic,
   repo: TSpec.Repo,
-  queues: [default: 10, media: 4, affinity: 5, ranking: 2, maintenance: 1],
+  queues: [default: 10, media: 4, ml: 1, affinity: 5, ranking: 2, maintenance: 1],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
     # A job still `executing` when its node stopped (a deploy, a crash)

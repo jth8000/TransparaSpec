@@ -1,0 +1,107 @@
+defmodule TSpec.Analysis.BackfillTest do
+  use TSpec.DataCase, async: true
+
+  import TSpec.AccountsFixtures
+  import TSpec.ContentFixtures
+
+  alias TSpec.Analysis
+  alias TSpec.Analysis.{Backfill, ContentAnalysis, Extraction}
+
+  @contract Path.expand("../../../../../services/ml/contract", __DIR__)
+
+  defp contract(name), do: @contract |> Path.join(name) |> File.read!() |> Jason.decode!()
+
+  defp scored(id) do
+    {:ok, inputs} = Analysis.score_inputs(id)
+
+    {:ok, :stored} =
+      Analysis.store_analysis(id, inputs.generation, contract("score.response.json"))
+  end
+
+  setup do
+    user = user_fixture()
+    extracted = contract("extract_video.response.json")
+
+    # Never analyzed.
+    fresh_post = text_post_fixture(user)
+    fresh_video = ready_video_fixture(user)
+
+    # Extracted and scored with what the service uses now.
+    current = ready_video_fixture(user)
+    {:ok, :stored} = Analysis.store_extraction(current.id, extracted)
+    scored(current.id)
+
+    # Extraction failed for good; never scored.
+    failed = ready_video_fixture(user)
+    {:ok, :stored} = Analysis.store_extraction_error(failed.id, "media_decode_failed")
+
+    # Scored with old prompts.
+    old_prompts = text_post_fixture(user)
+    scored(old_prompts.id)
+
+    Repo.update_all(from(a in ContentAnalysis, where: a.content_id == ^old_prompts.id),
+      set: [prompts_version: "older"]
+    )
+
+    # Frames from an older image model (and so scored with it too).
+    old_frames = ready_video_fixture(user)
+    {:ok, :stored} = Analysis.store_extraction(old_frames.id, extracted)
+    scored(old_frames.id)
+
+    Repo.update_all(from(e in Extraction, where: e.content_id == ^old_frames.id),
+      set: [image_model: "older-image-model"]
+    )
+
+    Repo.update_all(from(a in ContentAnalysis, where: a.content_id == ^old_frames.id),
+      set: [
+        models: %{
+          "image" => "older-image-model",
+          "text" => contract("score.response.json")["models"]["text"]
+        }
+      ]
+    )
+
+    # Removed: never listed.
+    removed = text_post_fixture(user)
+    :ok = TSpec.Content.remove_item(TSpec.Accounts.scope_for_user(user), removed.id)
+
+    %{
+      fresh_post: fresh_post.id,
+      fresh_video: fresh_video.id,
+      current: current.id,
+      failed: failed.id,
+      old_prompts: old_prompts.id,
+      old_frames: old_frames.id
+    }
+  end
+
+  test "missing: never extracted, or never scored", ids do
+    assert Backfill.candidates(:missing) == %{
+             extract: [ids.fresh_video],
+             # The fresh video is scored after its extraction.
+             score: Enum.sort([ids.fresh_post, ids.failed])
+           }
+  end
+
+  test "stale: made with other models or prompts than the service uses now", ids do
+    # The old frames are extracted again, which scores them again too.
+    assert Backfill.candidates({:stale, contract("health.response.json")}) == %{
+             extract: [ids.old_frames],
+             score: [ids.old_prompts]
+           }
+  end
+
+  test "errors: videos whose extraction failed for good", ids do
+    assert Backfill.candidates(:errors) == %{extract: [ids.failed], score: []}
+  end
+
+  test "all: everything ready, and only what can be scored now", ids do
+    videos = Enum.sort([ids.fresh_video, ids.current, ids.failed, ids.old_frames])
+    assert Backfill.candidates(:reextract_all) == %{extract: videos, score: []}
+
+    scorable =
+      Enum.sort([ids.fresh_post, ids.current, ids.failed, ids.old_prompts, ids.old_frames])
+
+    assert Backfill.candidates(:rescore_all) == %{extract: [], score: scorable}
+  end
+end

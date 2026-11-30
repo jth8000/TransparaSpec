@@ -1,6 +1,6 @@
 # ML service (`services/ml`)
 
-The Python service that will label content (Phase 1b, [ADR 0003](../adr/0003-python-ml-service.md)). This page covers it as of Phase 1b's second milestone: the HTTP API, media fetching and decoding, the limits, and the real models (Whisper, SigLIP, e5). Phoenix's jobs that call it (M3) and calibration (M4) come next, and will update this page. Tests and CI run it on fake models; the real ones are opt-in (`make ml-models`, `make test-ml-models`).
+The Python service that will label content (Phase 1b, [ADR 0003](../adr/0003-python-ml-service.md)). This page covers it as of Phase 1b's third milestone: the HTTP API, media fetching and decoding, the limits, and the real models (Whisper, SigLIP, e5). Phoenix calls it from Oban jobs (`TSpec.Analysis`, ADR 0016), whose guards are in [concurrency.md](concurrency.md) (I40–I43); calibration (M4) comes next, and will update this page. Tests and CI run it on fake models; the real ones are opt-in (`make ml-models`, `make test-ml-models`).
 
 It is stateless and keeps nothing: each request works in a temporary directory that is removed when the request ends, and transcripts and captions are never logged. It returns scores, never approve/reject decisions.
 
@@ -23,7 +23,7 @@ Phoenix (Oban jobs) ──bearer secret──▶ ML service ──https, allowli
 
 | Entry point | Auth | Limits | Notes |
 |---|---|---|---|
-| `GET /health` | none | — | Returns `{"status": "ok"}` and nothing else. |
+| `GET /health` | none | — | Returns `{"status": "ok"}` and the model ids and versions the service would use now (`contract`, `models`, `prompts_version`, `policy_version`), which Phoenix's backfill compares with what's stored. None of it is secret: the same ids are in every score response. |
 | Every request | — | The body is capped at 16 MiB and refused with 413 before it's parsed (`BodyLimit`). FastAPI parses a JSON body before the bearer check runs, so this is what bounds an unauthenticated request. | |
 | `POST /v1/extract/video` | `Authorization: Bearer <secret>`, compared with `hmac.compare_digest` | One request at a time (I36); a deadline (the sooner of the client's `deadline_ms` and 30 s + 1 s per second of media, at most 300 s); the media limits below | Fetches the media, probes it, extracts up to 8 frames (one from the middle of each eighth of the video) and the audio, transcribes. |
 | `POST /v1/score` | as above | One request at a time; a deadline (the sooner of the client's `deadline_ms` and 30 s), checked between batches of text windows; ≤ 64 frame embeddings. No character limits on text: Phoenix counts graphemes, and a grapheme can be any number of code points, so a limit here could permanently refuse a caption Phoenix accepted. Each text is cut to 20,000 code points before it's embedded, at most 57 windows of 400 tokens. | No network or file access; only the models. |
@@ -79,6 +79,6 @@ Also tested, without a mutation:
 ## Not covered yet
 
 - **Calibration (M4).** Raw scores are cosine similarities, not probabilities, and some topics' prompts sit close to everything (in e5's space, a caption's top scores can be a near-tie of unrelated topics). Per-topic normalization and a fitted combination come with the labeled clips; until then no topic is enabled and no label is emitted.
-- **A model call can't be interrupted.** The deadline is checked between Whisper's segments and between batches of text windows, so a request can run past it by one window's decoding. Phoenix's HTTP timeout allows for that (M3).
+- **A model call can't be interrupted.** The deadline is checked between Whisper's segments and between batches of text windows, so a request can run past it by one window's decoding. Phoenix waits 30 s past the deadline it sends, so the service still gives up first (I43).
 - **The container (deploy, Phase 2).** Non-root, read-only filesystem except the temporary directory, no outbound network except the allowlisted hosts.
 - **Allowlisted hosts are trusted by name.** See [unsure.md](unsure.md), U15.

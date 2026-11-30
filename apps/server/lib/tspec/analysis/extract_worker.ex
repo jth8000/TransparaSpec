@@ -1,0 +1,63 @@
+defmodule TSpec.Analysis.ExtractWorker do
+  @moduledoc """
+  Sends a ready video to the ML service for extraction (transcript and frame
+  embeddings), stores the result and queues the item's score
+  (`TSpec.Analysis`).
+
+    * **Busy** (503): snoozes for the service's `Retry-After`. A snooze
+      doesn't use up an attempt.
+    * **A 4xx** is about this video (it can't be decoded, it has no video
+      stream...), so the code is stored and the job cancelled. The caption is
+      still scored.
+    * **Anything else** retries, at most twice. A failure caused by the file
+      itself, such as running out of memory, repeats on every retry, and
+      each attempt can take minutes of the service's time. After the last
+      one, the code is stored as for a 4xx.
+
+  Uniqueness covers only jobs that haven't started (I42).
+  """
+  use Oban.Worker,
+    queue: :ml,
+    max_attempts: 3,
+    unique: [
+      keys: [:content_id],
+      period: :infinity,
+      states: [:available, :scheduled, :retryable, :suspended]
+    ]
+
+  alias TSpec.{Analysis, ML}
+
+  # Longer than the longest wait for the service's answer (I43), and so
+  # constant: oban_config_test calls it with an empty job.
+  @impl Oban.Worker
+  def timeout(_job), do: ML.max_receive_timeout_ms() + :timer.seconds(30)
+
+  @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"content_id" => id}} = job) do
+    opts = [priority: job.priority]
+
+    with {:ok, %{media_url: url, duration_ms: duration_ms}} <- Analysis.extract_inputs(id) do
+      case ML.extract_video(id, url, duration_ms) do
+        {:ok, response} ->
+          {:ok, _} = Analysis.store_extraction(id, response, opts)
+          :ok
+
+        {:error, :busy, seconds} ->
+          {:snooze, seconds}
+
+        {:error, :permanent, code} ->
+          {:ok, _} = Analysis.store_extraction_error(id, code, opts)
+          {:cancel, code}
+
+        {:error, :retry, code} when job.attempt >= job.max_attempts ->
+          {:ok, _} = Analysis.store_extraction_error(id, code, opts)
+          {:cancel, code}
+
+        {:error, :retry, code} ->
+          {:error, code}
+      end
+    else
+      {:skip, _reason} -> :ok
+    end
+  end
+end

@@ -11,6 +11,7 @@ FIXTURES = {
     "extract_video.response.json": schemas.ExtractVideoResponse,
     "score.request.json": schemas.ScoreRequest,
     "score.response.json": schemas.ScoreResponse,
+    "health.response.json": schemas.Health,
     "error.busy.json": schemas.Error,
     "error.media_url_not_allowed.json": schemas.Error,
     "error.invalid_request.json": schemas.Error,

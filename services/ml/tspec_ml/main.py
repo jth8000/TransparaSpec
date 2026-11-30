@@ -26,7 +26,13 @@ from .limits import BodyLimit, Busy, DeadlineExceeded, SingleFlight, deadline_fo
 from .media import ffmpeg
 from .media.fetch import Fetcher, MediaFetchFailed, MediaTooLarge, MediaURLNotAllowed
 from .media.hls import UnsupportedPlaylist
-from .schemas import ExtractVideoRequest, ExtractVideoResponse, ScoreRequest, ScoreResponse
+from .schemas import (
+    ExtractVideoRequest,
+    ExtractVideoResponse,
+    Health,
+    ScoreRequest,
+    ScoreResponse,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = ROOT / "policy" / "v0.json"
@@ -126,8 +132,12 @@ def create_app(
         return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
 
     @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    def health() -> Health:
+        return Health(
+            models=backends.versions(),
+            prompts_version=taxonomy.version,
+            policy_version=label_policy.version,
+        )
 
     @app.post("/v1/extract/video", dependencies=[auth])
     def extract_video(req: ExtractVideoRequest) -> ExtractVideoResponse:

@@ -50,7 +50,7 @@ Split into two parts. 1a uses creator-picked topics and must meet the "done when
   Frames matter because many short videos have no speech or caption.
 - Writes `content_topics` with `source = model`, and adds `content_embeddings` (pgvector). Scores only, never approve/reject; moderation scores wait for Phase 2.
 - Hard-off coverage widens to model labels, with the same meaning.
-- Milestones: M1 the service on fake models; M2 the real models; M3 Phoenix's jobs and tables, in shadow mode; M4 calibration and evaluation on labeled clips. Topics are then enabled one stage at a time, each with eval numbers (ADR 0016).
+- Milestones: M1 the service on fake models; M2 the real models; M3 Phoenix's jobs and tables, in shadow mode; M4 calibration and evaluation on labeled clips; M5 the first model labels, for absence claims only (stage 1). Topics are enabled one stage at a time, each with eval numbers ([ADR 0016](adr/0016-content-analysis-and-model-labels.md)).
 - An optional LLM pass over the caption and transcript, behind the same output contract, if accuracy needs it.
 
 ## Phase 2: Social and safety → private beta

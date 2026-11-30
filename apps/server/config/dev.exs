@@ -92,6 +92,11 @@ config :tspec, TSpec.Video.LocalProvider,
   secret: "dev-only-local-video-secret",
   webhook: :http
 
+# The ML service (TSpec.ML) is off unless TSPEC_ML_URL is set (runtime.exs):
+#   make ml   then   TSPEC_ML_URL=http://127.0.0.1:8000 make dev
+# The secret is the one `make ml` and `make ml-real` start the service with.
+config :tspec, TSpec.ML, secret: "dev-only-ml-secret-0123456789abcdef"
+
 # Expo web runs on whichever localhost port is free (8081, 8082, ...).
 config :tspec, :cors_allow_localhost, true
 

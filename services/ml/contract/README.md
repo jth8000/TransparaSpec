@@ -5,6 +5,8 @@ Example requests and responses for the ML service's HTTP API
 against its schema. Phoenix's client tests (Phase 1b, M3) decode the same
 files, so a change to either side that breaks the other fails a test.
 
+`health.response.json` is `GET /health`, which needs no secret: the model ids and versions the service would use now, which Phoenix's backfill compares with what's stored.
+
 Real responses carry about 350 topics per modality and 768-dimensional
 embeddings; these are trimmed to stay readable.
 

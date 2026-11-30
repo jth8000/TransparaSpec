@@ -20,8 +20,6 @@ defmodule Mix.Tasks.Tspec.SeedDemo do
   alias TSpec.Accounts.User
   alias TSpec.Video.LocalProvider
 
-  @requirements ["app.start"]
-
   # {topic slug, label, background color, captions}
   @topics [
     {"fitness-and-exercise", "Fitness", "0xd95926",
@@ -42,6 +40,13 @@ defmodule Mix.Tasks.Tspec.SeedDemo do
 
   @impl Mix.Task
   def run(_args) do
+    # The `media` queue runs here, to transcode the videos, but `ml` doesn't:
+    # an analysis started in this node would be cut off when the task exits.
+    # The server runs the analysis jobs this queues (with TSPEC_ML_URL set).
+    oban = Application.fetch_env!(:tspec, Oban)
+    Application.put_env(:tspec, Oban, Keyword.update!(oban, :queues, &Keyword.delete(&1, :ml)))
+    Mix.Task.run("app.start")
+
     unless Application.get_env(:tspec, :local_video) && System.find_executable("ffmpeg") do
       Mix.raise("tspec.seed_demo needs the dev LocalProvider and ffmpeg")
     end

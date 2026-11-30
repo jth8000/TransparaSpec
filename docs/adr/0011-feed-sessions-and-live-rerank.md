@@ -71,7 +71,7 @@ A session's candidates keep the labels they were gathered with. Without a re-che
 - **`content_items.labels_version`**, bumped by a trigger on every `content_topics` write, whoever makes it.
 - **Before each page and re-rank**, the session reads the versions and status of its unserved items in one primary-key query (`refresh_labels/1`). Items no longer ready leave the cache; items whose version moved get their labels re-read.
 - **Read order:** gathering reads an item's version before its labels, so a write between the two reads is reloaded at the next refresh instead of being cached as current (review packet I34).
-- **The limit:** items already sent to the client aren't recalled. That's tolerable for a creator's edit. Phase 1b holds new items back from viewers with a model-covered hard-off until their first analysis lands.
+- **The limit:** items already sent to the client aren't recalled. That's tolerable for a creator's edit. Phase 1b holds new items back from viewers with a model-covered hard-off until their first analysis lands (stage 1, [ADR 0016](0016-content-analysis-and-model-labels.md)).
 
 ### Stale work is discarded, not merged
 - Settings broadcasts on `feed_settings:<user_id>` carry their `settings_version`. A session ignores any broadcast older than the one it has, which covers out-of-order PubSub delivery across nodes.

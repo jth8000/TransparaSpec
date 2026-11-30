@@ -7,10 +7,15 @@ defmodule TSpec.Content do
   Items carry topic labels (`content_topics`) from the IAB-based taxonomy.
   Creators pick up to three topics by slug; the ML service adds `model` labels
   in Phase 1b.
+
+  Each ready item is analyzed by the ML service (`TSpec.Analysis`): a video
+  once its provider says it's ready, a text post when it's created, and
+  either again when its caption changes. The jobs are queued in the same
+  transaction as the change that prompted them.
   """
   import Ecto.Query, warn: false
 
-  alias TSpec.Repo
+  alias TSpec.{Analysis, Repo}
   alias TSpec.Accounts.Scope
 
   alias TSpec.Content.{
@@ -161,7 +166,8 @@ defmodule TSpec.Content do
              |> Repo.insert(),
            {:ok, _post} <-
              %TextPost{content_id: item.id} |> TextPost.changeset(attrs) |> Repo.insert(),
-           :ok <- put_creator_topics(item, topic_ids) do
+           :ok <- put_creator_topics(item, topic_ids),
+           :ok <- Analysis.enqueue_score(item.id) do
         {:ok, preload_for_render(item)}
       end
     end)
@@ -201,13 +207,22 @@ defmodule TSpec.Content do
   def update_item(%Scope{} = scope, id, attrs) do
     with {:ok, item} <- get_own_item(scope, id),
          {:ok, topic_ids} <- resolve_creator_topics(attrs) do
+      changeset = Item.caption_changeset(item, attrs)
+
       Repo.transact(fn ->
-        with {:ok, item} <- item |> Item.caption_changeset(attrs) |> Repo.update(),
-             :ok <- put_creator_topics(item, topic_ids) do
+        with {:ok, item} <- Repo.update(changeset),
+             :ok <- put_creator_topics(item, topic_ids),
+             :ok <- reanalyze_caption(changeset, item) do
           {:ok, item |> Repo.preload(@render_preloads, force: true)}
         end
       end)
     end
+  end
+
+  # The caption is a score input; topics aren't (the ML service never sees
+  # creator labels).
+  defp reanalyze_caption(changeset, item) do
+    if Ecto.Changeset.changed?(changeset, :caption), do: Analysis.caption_changed(item), else: :ok
   end
 
   @doc "Removes an item (soft delete) and schedules deletion of any video asset."
@@ -216,7 +231,10 @@ defmodule TSpec.Content do
       item = Repo.preload(item, :short_video)
 
       Repo.transact(fn ->
+        # The UPDATE waits for an analysis job holding the item's lock, so
+        # whatever it stored is deleted here (I41).
         Repo.update!(Ecto.Changeset.change(item, status: "removed"))
+        :ok = Analysis.delete_for(item.id)
 
         if video = item.short_video do
           Oban.insert!(
@@ -295,6 +313,8 @@ defmodule TSpec.Content do
           height: event["height"]
         )
       )
+
+      :ok = Analysis.enqueue_extract(item.id)
     end)
   end
 

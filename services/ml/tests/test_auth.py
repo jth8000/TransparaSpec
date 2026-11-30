@@ -2,7 +2,17 @@ from conftest import AUTH, CONTENT_ID
 
 
 def test_health_needs_no_secret(client):
-    assert client.get("/health").json() == {"status": "ok"}
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+
+
+def test_health_names_what_the_service_would_make_now(client):
+    from tspec_ml.backends import fake
+
+    body = client.get("/health").json()
+    assert body["models"] == fake.backends().versions()
+    assert body["prompts_version"] and body["policy_version"] == "v0"
 
 
 def test_v1_requires_the_bearer_secret(client):

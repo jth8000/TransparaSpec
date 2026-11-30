@@ -58,6 +58,18 @@ if config_env() != :test and System.get_env("CF_ACCOUNT_ID") do
     customer_subdomain: System.fetch_env!("CF_CUSTOMER_SUBDOMAIN")
 end
 
+# The ML service (TSpec.ML, ADR 0003). Unset, nothing is analyzed.
+if config_env() != :test and System.get_env("TSPEC_ML_URL") do
+  config :tspec, TSpec.ML, url: System.fetch_env!("TSPEC_ML_URL")
+
+  if config_env() == :prod do
+    config :tspec, TSpec.ML,
+      secret:
+        System.get_env("TSPEC_ML_SECRET") ||
+          raise("environment variable TSPEC_ML_SECRET is missing")
+  end
+end
+
 if config_env() == :prod do
   config :tspec,
     login_code_secret:

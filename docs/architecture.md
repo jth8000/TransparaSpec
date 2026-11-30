@@ -78,7 +78,10 @@ content_items (id, author_id, kind, parent_id, root_id, status, visibility, crea
    ├─ short_videos   (content_id, provider, asset_id, playback_id, duration_ms, aspect)
    ├─ text_posts     (content_id, body)
    ├─ content_topics (content_id, topic_id, confidence, source: creator|model|moderator)
-   └─ content_embeddings (content_id, model, embedding vector(N))
+   ├─ content_extractions (content_id, transcript, transcriber_model, image_model, error, ...)   ── ADR 0016
+   ├─ content_frames     (content_id, idx, timestamp_ms, embedding halfvec)
+   ├─ content_analyses   (content_id, generation, models, prompts_version, raw_scores jsonb, labels)
+   └─ content_embeddings (content_id, kind: caption|body|transcript, model, embedding halfvec)
 
 topics (id, slug, parent_id, name)      ── hierarchical, seeded from IAB Content Taxonomy
 
@@ -185,7 +188,8 @@ Two calls (ADR 0003, amended for Phase 1b), so an item can be re-scored without 
 - **Extract** (`POST /v1/extract/video`): content id and the provider's playback URL in; transcript (Whisper) and per-frame image embeddings (SigLIP) out. The service fetches the HLS media itself, from allowlisted hosts only, and decodes it with ffmpeg under CPU, memory and time limits.
 - **Score** (`POST /v1/score`): caption, body, transcript and stored frame embeddings in; per-topic raw scores per modality (zero-shot against the taxonomy's prompts), text embeddings, and labels under the current label policy out.
 - **Models** (ADR 0003, M2 amendment): Whisper small (faster-whisper, int8) for transcripts, SigLIP base for frames, multilingual-e5-small for text, read in 400-token windows. Each is pinned to a commit and its files' sha256 (`services/ml/models.json`), and loaded offline.
-- **Labels** start in shadow mode: scores are stored, and model labels reach `content_topics` only for topics that passed an evaluation (ADR 0016, calibrated in M4).
+- **Labels** start in shadow mode: scores are stored, and model labels reach `content_topics` only for topics that passed an evaluation ([ADR 0016](adr/0016-content-analysis-and-model-labels.md), calibrated in M4, written from M5).
+- **In Phoenix** (`TSpec.Analysis`, M3): a video is extracted once it's ready, and every item is scored when it's ready and again after a caption edit, by Oban jobs on the `ml` queue (one at a time). Transcripts, frames (float16), raw scores and text embeddings are stored, and deleted with the item. `mix tspec.ml.backfill` re-queues what's missing, stale or failed.
 - **Moderation scores** come in Phase 2.
 - **Calling pattern**: Oban jobs call the service over HTTP, so Oban provides retries and durability. The service is stateless and runs one request at a time; a busy service answers 503 and the job retries.
 
