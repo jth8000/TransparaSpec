@@ -22,10 +22,12 @@ values. A 503 `busy` carries `Retry-After`.
   `media_decode_failed`, `media_tool_crashed`, `no_video` (422); for a
   score, `frame_model_mismatch` (409) queues a new extraction instead.
 - **A failure on this input** may pass, so it's an attempt:
-  `media_tool_killed`, `internal` (500), `media_fetch_failed` (502),
+  `media_tool_killed`, `internal` (500), `media_not_found` (502: the media
+  host answered 404 or 410, which can be a CDN that hasn't caught up yet),
   `deadline_exceeded` (504).
 - **Not about the item at all**, so the job waits it out without using up
-  an attempt: `busy` (503), and the deployment's own problems:
+  an attempt: `busy` (503), `media_fetch_failed` (502: the media host is
+  down, overloaded or refusing us), and the deployment's own problems:
   `media_url_not_allowed` (400), `unauthorized` (401), `request_too_large`
   (413: the body is capped in bytes, far above what Phoenix sends, since
   each text is cut before it's embedded), `invalid_request` (422: Phoenix

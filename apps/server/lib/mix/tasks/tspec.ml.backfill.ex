@@ -5,6 +5,7 @@ defmodule Mix.Tasks.Tspec.Ml.Backfill do
   and edits. The server's `ml` queue runs them, one at a time.
 
       mix tspec.ml.backfill                  never extracted, or not scored since the last edit
+                                             (also runs nightly)
       mix tspec.ml.backfill --stale          made differently than the service would now
       mix tspec.ml.backfill --retry-errors   videos whose extraction failed for good
       mix tspec.ml.backfill --rescore-all
@@ -16,8 +17,8 @@ defmodule Mix.Tasks.Tspec.Ml.Backfill do
   """
   use Mix.Task
 
-  alias TSpec.{Analysis, ML}
   alias TSpec.Analysis.Backfill
+  alias TSpec.ML
 
   @switches [
     stale: :boolean,
@@ -38,11 +39,8 @@ defmodule Mix.Tasks.Tspec.Ml.Backfill do
 
     unless ML.enabled?(), do: Mix.raise("TSPEC_ML_URL isn't set, so nothing would run the jobs")
 
-    %{extract: extract, score: score} = opts |> mode() |> Backfill.candidates()
-    priority = Analysis.backfill_priority()
-    Enum.each(extract, &Analysis.enqueue_extract(&1, priority: priority))
-    Enum.each(score, &Analysis.enqueue_score(&1, priority: priority))
-    Mix.shell().info("Queued #{length(extract)} extractions and #{length(score)} scores.")
+    %{extract: extract, score: score} = opts |> mode() |> Backfill.queue()
+    Mix.shell().info("Queued #{extract} extractions and #{score} scores.")
   end
 
   defp mode(opts) do

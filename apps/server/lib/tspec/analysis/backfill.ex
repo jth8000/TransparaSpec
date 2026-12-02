@@ -1,12 +1,13 @@
 defmodule TSpec.Analysis.Backfill do
   @moduledoc """
-  Which ready items need analysis jobs, for `mix tspec.ml.backfill`. Each
-  mode returns `%{extract: ids, score: ids}`. A video that will be
-  extracted isn't also listed to score: its extraction queues the score.
+  Which ready items need analysis jobs, for `mix tspec.ml.backfill` and the
+  nightly `TSpec.Analysis.BackfillWorker`. Each mode returns
+  `%{extract: ids, score: ids}`. A video that will be extracted isn't also
+  listed to score: its extraction queues the score.
 
     * `:missing`: never extracted (videos), never scored, or not scored
       since the latest caption edit. Covers items from before ML was on, and
-      jobs that gave up.
+      jobs that gave up. Runs nightly.
     * `{:stale, info}`: made differently than the service would make them
       now (`info` is `TSpec.ML.info/0`'s body): frames from another image
       model, scores from other prompts or models.
@@ -16,9 +17,23 @@ defmodule TSpec.Analysis.Backfill do
   """
   import Ecto.Query, warn: false
 
+  alias TSpec.Analysis
   alias TSpec.Analysis.{ContentAnalysis, Extraction}
   alias TSpec.Content.Item
   alias TSpec.Repo
+
+  @doc """
+  Queues jobs for a mode's candidates at backfill priority, behind new items
+  and edits, and returns how many of each. An item whose job is still
+  waiting keeps that job (uniqueness, I42).
+  """
+  def queue(mode) do
+    %{extract: extract, score: score} = candidates(mode)
+    priority = Analysis.backfill_priority()
+    Enum.each(extract, &(:ok = Analysis.enqueue_extract(&1, priority: priority)))
+    Enum.each(score, &(:ok = Analysis.enqueue_score(&1, priority: priority)))
+    %{extract: length(extract), score: length(score)}
+  end
 
   def candidates(:missing) do
     extract =

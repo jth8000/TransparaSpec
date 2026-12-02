@@ -1,6 +1,7 @@
 import dataclasses
 import time
 
+import httpx
 import pytest
 from conftest import AUTH, CONTENT_ID, extract_body
 
@@ -67,8 +68,13 @@ def test_media_off_the_allowlist_is_refused_without_a_fetch(client, host):
     assert host.requests == []
 
 
-def test_upstream_failures_are_retryable(client):
+def test_a_missing_file_and_a_failing_host_have_their_own_codes(client, host):
     r = post(client, extract_body("missing/index.m3u8"))
+    assert r.status_code == 502
+    assert r.json()["error"] == "media_not_found"
+
+    host.routes["https://media.test/down/index.m3u8"] = lambda _req: httpx.Response(503)
+    r = post(client, extract_body("down/index.m3u8"))
     assert r.status_code == 502
     assert r.json()["error"] == "media_fetch_failed"
 

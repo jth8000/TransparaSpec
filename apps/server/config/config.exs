@@ -59,7 +59,8 @@ config :tspec, Oban,
        {"*/10 * * * *", TSpec.Feed.AffinitySweepWorker},
        {"*/5 * * * *", TSpec.Feed.TrendingWorker},
        {"45 3 * * *", TSpec.Events.ImpressionPruneWorker},
-       {"20 * * * *", TSpec.Content.ExpireUploadsWorker}
+       {"20 * * * *", TSpec.Content.ExpireUploadsWorker},
+       {"30 4 * * *", TSpec.Analysis.BackfillWorker}
      ]}
   ]
 

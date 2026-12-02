@@ -4,14 +4,15 @@ defmodule TSpec.Analysis.ExtractWorker do
   embeddings), stores the result and queues the item's score
   (`TSpec.Analysis`).
 
-    * **Busy, or no answer about this video** (an outage, a wrong secret or
-      allowlist): waits and tries again, without using up an attempt or
-      recording anything, for up to a day (`TSpec.Analysis.Waiting`, I44).
+    * **Busy, or no answer about this video** (an outage, the media host
+      being down, a wrong secret or allowlist): waits and tries again,
+      without using up an attempt or recording anything, for up to a day
+      (`TSpec.Analysis.Waiting`, I44).
     * **A verdict on the media** (it can't be decoded, it has no video
       stream...): the code is stored and the job cancelled. The caption is
       still scored.
     * **A failure on this video** (`deadline_exceeded`, `media_tool_killed`,
-      `media_fetch_failed`, `internal`) is tried twice more, 5 and then 10
+      `media_not_found`, `internal`) is tried twice more, 5 and then 10
       minutes later. A failure caused by the file itself, such as running
       out of memory, repeats on every attempt, and each can take minutes of
       the service's time. After the last one, the code is stored as for a

@@ -21,12 +21,13 @@ defmodule TSpec.ML do
       can't be decoded, it has no video stream...), or frames from another
       image model. A retry won't change it.
     * `{:error, :failed, code}`: it tried this input and failed (it ran out
-      of time, ffmpeg was killed, the media host didn't answer). Another
-      attempt may work.
+      of time, ffmpeg was killed, the media host said the file isn't
+      there). Another attempt may work.
     * `{:error, :unavailable, code}`: no answer about this input at all: the
-      network, a proxy, a wrong secret or media-host allowlist, a request
-      it rejects as malformed (a version skew), or a code this client
-      doesn't know. Jobs wait these out without using up attempts (I44).
+      network, a proxy, the media host being down, a wrong secret or
+      media-host allowlist, a request it rejects as malformed (a version
+      skew), or a code this client doesn't know. Jobs wait these out
+      without using up attempts (I44).
 
   Codes are the service's `error` field, never its `detail`, which Oban
   keeps with the job; a video's permanent one is also stored with it.
@@ -51,11 +52,15 @@ defmodule TSpec.ML do
     unsupported_media media_too_large media_decode_failed media_tool_crashed no_video
     frame_model_mismatch
   )
-  # It tried this input and failed; another attempt may work.
-  @failed ~w(media_tool_killed media_fetch_failed deadline_exceeded internal)
-  # About this deployment, never the item: the secret, the media-host
-  # allowlist, a request this Phoenix built wrong, a proxy's body limit.
-  @not_about_the_item ~w(unauthorized media_url_not_allowed invalid_request request_too_large)
+  # It tried this input and failed; another attempt may work. A media host
+  # that says the file isn't there may be a CDN that hasn't caught up yet.
+  @failed ~w(media_tool_killed media_not_found deadline_exceeded internal)
+  # About this deployment or the media host, never the item: the secret, the
+  # media-host allowlist, a request this Phoenix built wrong, a proxy's body
+  # limit, a media host that's down or refusing us.
+  @not_about_the_item ~w(
+    unauthorized media_url_not_allowed invalid_request request_too_large media_fetch_failed
+  )
 
   @doc "Whether a service is configured. If not, no analysis is queued."
   def enabled?, do: config()[:url] not in [nil, ""]

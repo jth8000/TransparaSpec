@@ -7,6 +7,7 @@ from tspec_ml.media.fetch import (
     ByteBudget,
     Fetcher,
     MediaFetchFailed,
+    MediaNotFound,
     MediaTooLarge,
     MediaURLNotAllowed,
 )
@@ -80,6 +81,24 @@ def test_size_limits_apply_with_or_without_a_content_length(host):
         fetcher(host).get("https://media.test/stream", ByteBudget(1000), Deadline(5))
 
 
-def test_upstream_errors_are_fetch_failures(host):
-    with pytest.raises(MediaFetchFailed, match="HTTP 404"):
-        fetcher(host).get("https://media.test/missing", ByteBudget(10**6), Deadline(5))
+@pytest.mark.parametrize("status", [404, 410])
+def test_only_a_missing_file_is_about_the_media(host, status):
+    host.routes["https://media.test/gone"] = lambda r: httpx.Response(status)
+    with pytest.raises(MediaNotFound, match=f"HTTP {status}"):
+        fetcher(host).get("https://media.test/gone", ByteBudget(10**6), Deadline(5))
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 500, 502, 503])
+def test_any_other_answer_is_about_the_host(host, status):
+    host.routes["https://media.test/down"] = lambda r: httpx.Response(status)
+    with pytest.raises(MediaFetchFailed, match=f"HTTP {status}"):
+        fetcher(host).get("https://media.test/down", ByteBudget(10**6), Deadline(5))
+
+
+def test_no_answer_is_about_the_host(host):
+    def refused(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    host.routes["https://media.test/refused"] = refused
+    with pytest.raises(MediaFetchFailed, match="ConnectError"):
+        fetcher(host).get("https://media.test/refused", ByteBudget(10**6), Deadline(5))

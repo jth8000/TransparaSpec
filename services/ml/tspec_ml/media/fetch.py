@@ -22,8 +22,19 @@ class MediaURLNotAllowed(Exception):
     """The URL's scheme or host isn't on the allowlist (a permanent error)."""
 
 
+class MediaNotFound(Exception):
+    """The media host says the media isn't there (404, 410)."""
+
+
 class MediaFetchFailed(Exception):
-    """The media host answered badly or not at all (may be transient)."""
+    """The media host answered badly or not at all: it's down or overloaded
+    (5xx, 429, a timeout), refuses us (401, 403), or loops. That's about the
+    host, not the media, so Phoenix waits it out."""
+
+
+# The only answers that are about the media itself. Anything else may pass
+# once the host recovers or its config is fixed.
+NOT_FOUND = {404, 410}
 
 
 class MediaTooLarge(Exception):
@@ -90,6 +101,8 @@ class Fetcher:
                                 raise MediaFetchFailed("redirect without a location")
                             url = self.check(url.join(location))
                             continue
+                        if response.status_code in NOT_FOUND:
+                            raise MediaNotFound(f"HTTP {response.status_code}")
                         if response.status_code != 200:
                             raise MediaFetchFailed(f"HTTP {response.status_code}")
                         return url, self._read(response, budget, deadline, sink)
