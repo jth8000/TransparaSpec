@@ -10,5 +10,17 @@
     "package": "minimatch",
     "severity": "moderate",
     "reason": "Denial of service through brace-pattern amplification. minimatch 10 comes in through @expo/fingerprint, glob, Jest's coverage tooling and typescript-eslint, all matching patterns we write against our own files at build, test or lint time. Not in the app bundle. Clears when they move to minimatch >= 11.0.1."
+  },
+  {
+    "id": "GHSA-qxr8-q827-836c",
+    "package": "glob",
+    "severity": "moderate",
+    "reason": "glob's `ignore` patterns skip the brace-expansion cap that its main pattern has, so a crafted ignore pattern can exhaust memory. The same glob 10 and 13 as GHSA-3g3m-2fjr-6pw4: @expo/cli and @expo/fingerprint (build time) and Jest (test time), with ignore patterns we write, over our own repo. The app never imports it. Jest pins glob ^13.0.6, so it clears when Jest and Expo move to glob > 14.0.5."
+  },
+  {
+    "id": "GHSA-c859-jr93-m5j4",
+    "package": "minimatch",
+    "severity": "moderate",
+    "reason": "minimatch.escape() can return a pattern that matches more or less than the literal string it escaped. The same minimatch 9 and 10 as GHSA-g3hv-75wg-m249: @expo/fingerprint, glob, Jest's coverage tooling and typescript-eslint, at build, test or lint time, matching our own files. Nothing escapes user input with it, and it isn't in the app bundle. Clears when they move to minimatch > 11.0.7."
   }
 ]
