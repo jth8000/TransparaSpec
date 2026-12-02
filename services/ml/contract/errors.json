@@ -11,6 +11,7 @@
   "no_video": 422,
   "media_tool_killed": 500,
   "internal": 500,
+  "media_not_found": 502,
   "media_fetch_failed": 502,
   "busy": 503,
   "deadline_exceeded": 504

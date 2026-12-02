@@ -251,6 +251,35 @@ defmodule TSpec.AnalysisTest do
       assert %{extraction: %{error: nil}, analysis: %ContentAnalysis{}} = stored(video.id)
     end
 
+    test "the day is counted from the service's last answer about the item", %{user: user} do
+      post = text_post_fixture(user)
+      job = Repo.one!(from j in Oban.Job, where: j.worker == "TSpec.Analysis.ScoreWorker")
+      down()
+      assert %{snoozed: 1} = Oban.drain_queue(queue: :ml)
+      assert %{"waiting_attempt" => 1} = Repo.reload!(job).meta
+
+      # It waits most of a day, then the service answers: a failure.
+      a_day_ago = DateTime.utc_now() |> DateTime.add(-1, :day) |> DateTime.to_iso8601()
+
+      Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id),
+        set: [meta: %{"waiting_since" => a_day_ago, "waiting_attempt" => 1}]
+      )
+
+      make_due(job)
+      stub_ml(%{"/v1/score" => {500, %{error: "internal"}}})
+      assert %{failure: 1} = Oban.drain_queue(queue: :ml)
+
+      # Then another outage: the next attempt starts its own wait.
+      make_due(job)
+      down()
+      assert %{snoozed: 1} = Oban.drain_queue(queue: :ml)
+      job = Repo.reload!(job)
+      assert %{state: "scheduled", attempt: 1} = job
+      assert job.meta["waiting_attempt"] == 2
+      assert job.meta["waiting_since"] > a_day_ago
+      assert stored(post.id).analysis == nil
+    end
+
     test "a wrong allowlist is the deployment's problem, not the video's", %{user: user} do
       video = ready_video_fixture(user)
       stub_ml(%{"/v1/extract/video" => {400, contract("error.media_url_not_allowed.json")}})
@@ -270,7 +299,9 @@ defmodule TSpec.AnalysisTest do
 
       for {worker, item} <- [{ExtractWorker, video}, {ScoreWorker, post}] do
         assert {:cancel, "gave_up_waiting: transport_error"} =
-                 perform_job(worker, %{content_id: item.id}, meta: %{waiting_since: a_day_ago})
+                 perform_job(worker, %{content_id: item.id},
+                   meta: %{waiting_since: a_day_ago, waiting_attempt: 1}
+                 )
       end
 
       assert stored(video.id) == %{extraction: nil, frames: [], analysis: nil, embeddings: []}

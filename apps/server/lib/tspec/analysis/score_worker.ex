@@ -12,7 +12,7 @@ defmodule TSpec.Analysis.ScoreWorker do
       model, so the video is extracted again, which queues a new score.
     * **A failure on this item** (`deadline_exceeded`, `internal`) is tried
       up to five times, 5, 10, 15 and 20 minutes apart. A job that gives up
-      leaves the item for `mix tspec.ml.backfill`.
+      leaves the item for the nightly backfill (`TSpec.Analysis.BackfillWorker`).
 
   Uniqueness covers only jobs that haven't started (I42).
   """

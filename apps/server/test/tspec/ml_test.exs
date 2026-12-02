@@ -99,7 +99,7 @@ defmodule TSpec.MLTest do
       for {status, code} <- [
             {500, "media_tool_killed"},
             {500, "internal"},
-            {502, "media_fetch_failed"},
+            {502, "media_not_found"},
             {504, "deadline_exceeded"}
           ] do
         serve(status, %{error: code})
@@ -119,6 +119,12 @@ defmodule TSpec.MLTest do
 
       serve(422, contract("error.invalid_request.json"))
       assert {:error, :unavailable, "invalid_request"} = ML.score(@id, %{caption: "hi"}, nil)
+
+      # Nor is a media host that's down or refusing us.
+      serve(502, %{error: "media_fetch_failed", detail: "HTTP 503"})
+
+      assert {:error, :unavailable, "media_fetch_failed"} =
+               ML.extract_video(@id, "https://a/b", 1000)
 
       # Something other than the service answered: its text isn't kept.
       serve(404, %{error: "Not Found"})

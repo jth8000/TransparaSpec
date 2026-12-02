@@ -1,11 +1,12 @@
 defmodule TSpec.Analysis.BackfillTest do
   use TSpec.DataCase, async: true
+  use Oban.Testing, repo: TSpec.Repo
 
   import TSpec.AccountsFixtures
   import TSpec.ContentFixtures
 
   alias TSpec.Analysis
-  alias TSpec.Analysis.{Backfill, ContentAnalysis, Extraction}
+  alias TSpec.Analysis.{Backfill, BackfillWorker, ContentAnalysis, Extraction}
 
   @contract Path.expand("../../../../../services/ml/contract", __DIR__)
 
@@ -88,6 +89,36 @@ defmodule TSpec.Analysis.BackfillTest do
              # The fresh video is scored after its extraction.
              score: Enum.sort([ids.fresh_post, ids.failed, ids.edited])
            }
+  end
+
+  test "nightly, what's missing is queued behind new work; a job still waiting keeps its place",
+       ids do
+    {Oban.Plugins.Cron, cron} =
+      List.keyfind(Application.fetch_env!(:tspec, Oban)[:plugins], Oban.Plugins.Cron, 0)
+
+    assert {"30 4 * * *", BackfillWorker} in cron[:crontab]
+
+    # Every job the setup queued is gone (it gave up waiting, say), except
+    # the fresh post's.
+    Repo.delete_all(
+      from j in Oban.Job, where: fragment("?->>'content_id'", j.args) != ^ids.fresh_post
+    )
+
+    assert :ok = perform_job(BackfillWorker, %{})
+
+    jobs =
+      Repo.all(
+        from j in Oban.Job,
+          select: {j.worker, fragment("?->>'content_id'", j.args), j.priority}
+      )
+
+    assert Enum.sort(jobs) ==
+             Enum.sort([
+               {"TSpec.Analysis.ExtractWorker", ids.fresh_video, 9},
+               {"TSpec.Analysis.ScoreWorker", ids.fresh_post, 0},
+               {"TSpec.Analysis.ScoreWorker", ids.failed, 9},
+               {"TSpec.Analysis.ScoreWorker", ids.edited, 9}
+             ])
   end
 
   test "stale: made with other models or prompts than the service uses now", ids do

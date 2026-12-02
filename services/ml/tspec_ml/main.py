@@ -24,7 +24,13 @@ from .backends.base import Backends
 from .config import Settings
 from .limits import BodyLimit, Busy, DeadlineExceeded, SingleFlight, deadline_for
 from .media import ffmpeg
-from .media.fetch import Fetcher, MediaFetchFailed, MediaTooLarge, MediaURLNotAllowed
+from .media.fetch import (
+    Fetcher,
+    MediaFetchFailed,
+    MediaNotFound,
+    MediaTooLarge,
+    MediaURLNotAllowed,
+)
 from .media.hls import UnsupportedPlaylist
 from .schemas import (
     ExtractVideoRequest,
@@ -41,7 +47,8 @@ log = logging.getLogger("tspec_ml")
 
 # Exceptions → (status, error code). Phoenix acts on the code, not the
 # status: a verdict on the media is permanent, a failure on this input is an
-# attempt, and anything about the deployment is waited out (TSpec.ML). Every
+# attempt, and anything about the deployment or the media host is waited out
+# (TSpec.ML). Every
 # code is listed in contract/errors.json. Details never include request
 # values: captions, transcripts or embeddings. Also, outside this map: 401
 # `unauthorized`, 413 `request_too_large` (`BodyLimit`), 422
@@ -55,6 +62,7 @@ ERRORS = {
     ffmpeg.NoVideoStream: (422, "no_video"),
     scoring.FrameModelMismatch: (409, "frame_model_mismatch"),
     ffmpeg.MediaToolKilled: (500, "media_tool_killed"),
+    MediaNotFound: (502, "media_not_found"),
     MediaFetchFailed: (502, "media_fetch_failed"),
     DeadlineExceeded: (504, "deadline_exceeded"),
 }
