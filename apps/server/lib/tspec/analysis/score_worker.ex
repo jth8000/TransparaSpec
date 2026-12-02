@@ -5,10 +5,14 @@ defmodule TSpec.Analysis.ScoreWorker do
   (`TSpec.Analysis`), unless its inputs changed meanwhile (I40) or it was
   removed (I41).
 
-    * **Busy** (503): snoozes for the service's `Retry-After`.
-    * **`frame_model_mismatch`** (409): the stored frames came from another
-      image model, so the video is extracted again, which queues a new score.
-    * **Another 4xx** cancels; anything else retries.
+    * **Busy, or no answer about this item** (an outage, a wrong secret, a
+      version skew): waits and tries again, without using up an attempt, for
+      up to a day (`TSpec.Analysis.Waiting`, I44).
+    * **`frame_model_mismatch`**: the stored frames came from another image
+      model, so the video is extracted again, which queues a new score.
+    * **A failure on this item** (`deadline_exceeded`, `internal`) is tried
+      up to five times, 5, 10, 15 and 20 minutes apart. A job that gives up
+      leaves the item for `mix tspec.ml.backfill`.
 
   Uniqueness covers only jobs that haven't started (I42).
   """
@@ -22,10 +26,14 @@ defmodule TSpec.Analysis.ScoreWorker do
     ]
 
   alias TSpec.{Analysis, ML}
+  alias TSpec.Analysis.Waiting
 
   # Longer than the wait for the service's answer (I43).
   @impl Oban.Worker
   def timeout(_job), do: ML.receive_timeout_ms(ML.score_deadline_ms()) + :timer.seconds(30)
+
+  @impl Oban.Worker
+  def backoff(job), do: Waiting.backoff(job)
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"content_id" => id}} = job) do
@@ -38,7 +46,10 @@ defmodule TSpec.Analysis.ScoreWorker do
           :ok
 
         {:error, :busy, seconds} ->
-          {:snooze, seconds}
+          Waiting.snooze(job, "busy", seconds)
+
+        {:error, :unavailable, code} ->
+          Waiting.snooze(job, code)
 
         {:error, :permanent, "frame_model_mismatch"} ->
           :ok = Analysis.enqueue_extract(id, opts)
@@ -47,7 +58,7 @@ defmodule TSpec.Analysis.ScoreWorker do
         {:error, :permanent, code} ->
           {:cancel, code}
 
-        {:error, :retry, code} ->
+        {:error, :failed, code} ->
           {:error, code}
       end
     else

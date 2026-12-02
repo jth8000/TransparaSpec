@@ -4,15 +4,18 @@ defmodule TSpec.Analysis.ExtractWorker do
   embeddings), stores the result and queues the item's score
   (`TSpec.Analysis`).
 
-    * **Busy** (503): snoozes for the service's `Retry-After`. A snooze
-      doesn't use up an attempt.
-    * **A 4xx** is about this video (it can't be decoded, it has no video
-      stream...), so the code is stored and the job cancelled. The caption is
+    * **Busy, or no answer about this video** (an outage, a wrong secret or
+      allowlist): waits and tries again, without using up an attempt or
+      recording anything, for up to a day (`TSpec.Analysis.Waiting`, I44).
+    * **A verdict on the media** (it can't be decoded, it has no video
+      stream...): the code is stored and the job cancelled. The caption is
       still scored.
-    * **Anything else** retries, at most twice. A failure caused by the file
-      itself, such as running out of memory, repeats on every retry, and
-      each attempt can take minutes of the service's time. After the last
-      one, the code is stored as for a 4xx.
+    * **A failure on this video** (`deadline_exceeded`, `media_tool_killed`,
+      `media_fetch_failed`, `internal`) is tried twice more, 5 and then 10
+      minutes later. A failure caused by the file itself, such as running
+      out of memory, repeats on every attempt, and each can take minutes of
+      the service's time. After the last one, the code is stored as for a
+      verdict.
 
   Uniqueness covers only jobs that haven't started (I42).
   """
@@ -26,11 +29,15 @@ defmodule TSpec.Analysis.ExtractWorker do
     ]
 
   alias TSpec.{Analysis, ML}
+  alias TSpec.Analysis.Waiting
 
   # Longer than the longest wait for the service's answer (I43), and so
   # constant: oban_config_test calls it with an empty job.
   @impl Oban.Worker
   def timeout(_job), do: ML.max_receive_timeout_ms() + :timer.seconds(30)
+
+  @impl Oban.Worker
+  def backoff(job), do: Waiting.backoff(job)
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"content_id" => id}} = job) do
@@ -43,17 +50,20 @@ defmodule TSpec.Analysis.ExtractWorker do
           :ok
 
         {:error, :busy, seconds} ->
-          {:snooze, seconds}
+          Waiting.snooze(job, "busy", seconds)
+
+        {:error, :unavailable, code} ->
+          Waiting.snooze(job, code)
 
         {:error, :permanent, code} ->
           {:ok, _} = Analysis.store_extraction_error(id, code, opts)
           {:cancel, code}
 
-        {:error, :retry, code} when job.attempt >= job.max_attempts ->
+        {:error, :failed, code} when job.attempt >= job.max_attempts ->
           {:ok, _} = Analysis.store_extraction_error(id, code, opts)
           {:cancel, code}
 
-        {:error, :retry, code} ->
+        {:error, :failed, code} ->
           {:error, code}
       end
     else

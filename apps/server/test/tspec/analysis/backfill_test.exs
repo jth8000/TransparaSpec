@@ -61,6 +61,12 @@ defmodule TSpec.Analysis.BackfillTest do
       ]
     )
 
+    # Scored, then its caption was edited, and that score's job gave up.
+    edited = text_post_fixture(user)
+    scored(edited.id)
+    scope = TSpec.Accounts.scope_for_user(user)
+    {:ok, _} = TSpec.Content.update_item(scope, edited.id, %{caption: "edited"})
+
     # Removed: never listed.
     removed = text_post_fixture(user)
     :ok = TSpec.Content.remove_item(TSpec.Accounts.scope_for_user(user), removed.id)
@@ -71,15 +77,16 @@ defmodule TSpec.Analysis.BackfillTest do
       current: current.id,
       failed: failed.id,
       old_prompts: old_prompts.id,
-      old_frames: old_frames.id
+      old_frames: old_frames.id,
+      edited: edited.id
     }
   end
 
-  test "missing: never extracted, or never scored", ids do
+  test "missing: never extracted, never scored, or not scored since an edit", ids do
     assert Backfill.candidates(:missing) == %{
              extract: [ids.fresh_video],
              # The fresh video is scored after its extraction.
-             score: Enum.sort([ids.fresh_post, ids.failed])
+             score: Enum.sort([ids.fresh_post, ids.failed, ids.edited])
            }
   end
 
@@ -100,7 +107,14 @@ defmodule TSpec.Analysis.BackfillTest do
     assert Backfill.candidates(:reextract_all) == %{extract: videos, score: []}
 
     scorable =
-      Enum.sort([ids.fresh_post, ids.current, ids.failed, ids.old_prompts, ids.old_frames])
+      Enum.sort([
+        ids.fresh_post,
+        ids.current,
+        ids.failed,
+        ids.old_prompts,
+        ids.old_frames,
+        ids.edited
+      ])
 
     assert Backfill.candidates(:rescore_all) == %{extract: [], score: scorable}
   end

@@ -59,7 +59,7 @@ def test_a_video_without_sound_says_so(client):
     assert "transcribe" not in data["timings_ms"]
 
 
-def test_media_off_the_allowlist_is_a_permanent_error(client, host):
+def test_media_off_the_allowlist_is_refused_without_a_fetch(client, host):
     body = {**extract_body("x"), "media_url": "https://evil.test/a.m3u8"}
     r = post(client, body)
     assert r.status_code == 400

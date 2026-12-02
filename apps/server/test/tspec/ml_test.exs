@@ -80,32 +80,71 @@ defmodule TSpec.MLTest do
       assert {:error, :busy, 7} = ML.score(@id, %{caption: "hi"}, nil)
     end
 
-    test "a 4xx about the input is permanent, with the service's code" do
-      serve(400, contract("error.media_url_not_allowed.json"))
+    test "a 503 that isn't the service's busy is an outage (I44)" do
+      serve(503, "<html>no healthy upstream</html>")
+      assert {:error, :unavailable, "http_503"} = ML.score(@id, %{caption: "hi"}, nil)
+    end
 
-      assert {:error, :permanent, "media_url_not_allowed"} =
-               ML.extract_video(@id, "https://x.test/a.m3u8", 1000)
+    test "only the service's verdict on the media is permanent" do
+      serve(422, %{error: "media_decode_failed", detail: "ffmpeg: …"})
 
-      serve(422, contract("error.invalid_request.json"))
-      assert {:error, :permanent, "invalid_request"} = ML.score(@id, %{caption: "hi"}, nil)
+      assert {:error, :permanent, "media_decode_failed"} =
+               ML.extract_video(@id, "https://a/b", 1000)
+
       serve(409, %{error: "frame_model_mismatch"})
       assert {:error, :permanent, "frame_model_mismatch"} = ML.score(@id, %{}, nil)
     end
 
-    test "a 4xx about the secret or the URL, not the input, is retried" do
-      serve(401, %{error: "unauthorized"})
-      assert {:error, :retry, "unauthorized"} = ML.score(@id, %{caption: "hi"}, nil)
-      serve(404, %{error: "Not Found"})
-      assert {:error, :retry, "Not Found"} = ML.score(@id, %{caption: "hi"}, nil)
+    test "the service's failures on this input are attempts" do
+      for {status, code} <- [
+            {500, "media_tool_killed"},
+            {500, "internal"},
+            {502, "media_fetch_failed"},
+            {504, "deadline_exceeded"}
+          ] do
+        serve(status, %{error: code})
+        assert {:error, :failed, ^code} = ML.extract_video(@id, "https://a/b", 1000)
+      end
     end
 
-    test "5xx and transport errors are retried" do
-      serve(500, %{error: "media_tool_killed"})
-      assert {:error, :retry, "media_tool_killed"} = ML.extract_video(@id, "https://a/b", 1000)
+    test "anything that isn't an answer about this input is an outage (I44)" do
+      # The deployment's secret and allowlist, and a request it rejects as
+      # malformed (a version skew), are never the item's fault.
+      serve(401, %{error: "unauthorized"})
+      assert {:error, :unavailable, "unauthorized"} = ML.score(@id, %{caption: "hi"}, nil)
+      serve(400, contract("error.media_url_not_allowed.json"))
+
+      assert {:error, :unavailable, "media_url_not_allowed"} =
+               ML.extract_video(@id, "https://x.test/a.m3u8", 1000)
+
+      serve(422, contract("error.invalid_request.json"))
+      assert {:error, :unavailable, "invalid_request"} = ML.score(@id, %{caption: "hi"}, nil)
+
+      # Something other than the service answered: its text isn't kept.
+      serve(404, %{error: "Not Found"})
+      assert {:error, :unavailable, "http_404"} = ML.score(@id, %{caption: "hi"}, nil)
       serve(502, "<html>bad gateway</html>")
-      assert {:error, :retry, "http_502"} = ML.score(@id, %{caption: "hi"}, nil)
+      assert {:error, :unavailable, "http_502"} = ML.score(@id, %{caption: "hi"}, nil)
+      Req.Test.stub(ML, &Plug.Conn.send_resp(&1, 200, "ok"))
+      assert {:error, :unavailable, "invalid_response"} = ML.score(@id, %{caption: "hi"}, nil)
+
       Req.Test.stub(ML, &Req.Test.transport_error(&1, :econnrefused))
-      assert {:error, :retry, "transport_econnrefused"} = ML.score(@id, %{caption: "hi"}, nil)
+
+      assert {:error, :unavailable, "transport_econnrefused"} =
+               ML.score(@id, %{caption: "hi"}, nil)
+
+      # A TLS alert's reason is a tuple.
+      alert = {:tls_alert, {:handshake_failure, ~c"received SERVER ALERT: Handshake Failure"}}
+      Req.Test.stub(ML, &Req.Test.transport_error(&1, alert))
+      assert {:error, :unavailable, "transport_error"} = ML.score(@id, %{caption: "hi"}, nil)
+    end
+
+    test "every error code the service lists is sorted" do
+      # A code this client doesn't know is handled as an outage: safe, but a
+      # new verdict on the media would then be retried for a day.
+      for {code, _status} <- contract("errors.json") do
+        assert ML.error_kind(code) in [:busy, :permanent, :failed, :unavailable], code
+      end
     end
   end
 

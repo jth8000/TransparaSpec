@@ -191,7 +191,7 @@ Two calls (ADR 0003, amended for Phase 1b), so an item can be re-scored without 
 - **Labels** start in shadow mode: scores are stored, and model labels reach `content_topics` only for topics that passed an evaluation ([ADR 0016](adr/0016-content-analysis-and-model-labels.md), calibrated in M4, written from M5).
 - **In Phoenix** (`TSpec.Analysis`, M3): a video is extracted once it's ready, and every item is scored when it's ready and again after a caption edit, by Oban jobs on the `ml` queue (one at a time). Transcripts, frames (float16), raw scores and text embeddings are stored, and deleted with the item. `mix tspec.ml.backfill` re-queues what's missing, stale or failed.
 - **Moderation scores** come in Phase 2.
-- **Calling pattern**: Oban jobs call the service over HTTP, so Oban provides retries and durability. The service is stateless and runs one request at a time; a busy service answers 503 and the job retries.
+- **Calling pattern**: Oban jobs call the service over HTTP, so Oban provides retries and durability. The service is stateless and runs one request at a time; a busy service answers 503 and the job snoozes. Only the service's own answer about an item counts against it: an outage is waited out without using up attempts.
 
 ## Revenue sharing (creators + data dividend)
 

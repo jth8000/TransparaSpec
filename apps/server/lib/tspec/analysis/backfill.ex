@@ -4,8 +4,9 @@ defmodule TSpec.Analysis.Backfill do
   mode returns `%{extract: ids, score: ids}`. A video that will be
   extracted isn't also listed to score: its extraction queues the score.
 
-    * `:missing`: never extracted (videos) or never scored. Covers items
-      from before ML was on, and jobs that gave up.
+    * `:missing`: never extracted (videos), never scored, or not scored
+      since the latest caption edit. Covers items from before ML was on, and
+      jobs that gave up.
     * `{:stale, info}`: made differently than the service would make them
       now (`info` is `TSpec.ML.info/0`'s body): frames from another image
       model, scores from other prompts or models.
@@ -33,7 +34,7 @@ defmodule TSpec.Analysis.Backfill do
         from i in scorable(),
           left_join: a in ContentAnalysis,
           on: a.content_id == i.id,
-          where: is_nil(a.content_id)
+          where: is_nil(a.content_id) or a.generation < i.analysis_generation
       )
 
     %{extract: extract, score: score}

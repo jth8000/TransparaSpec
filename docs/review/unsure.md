@@ -63,8 +63,8 @@ Where an experienced Elixir or distributed-systems reviewer is most likely to fi
 - **What would settle it:** watching it in staging, and possibly creating partitions further ahead.
 
 **U17. Analysis jobs on more than one node.**
-- **What we believe:** each node runs one `ml` job at a time, and the ML service refuses a second request with 503. With N nodes, N − 1 jobs snooze for the service's `Retry-After` (5 s) and try again, without using up an attempt. No work is lost and nothing runs twice, since a snoozed job never reached the service.
-- **Why we're not sure:** it's argued from Oban's and the service's behaviour, not tested: the beta runs one node (ADR 0013). With many nodes and a long backlog, the snoozing jobs poll the service every few seconds, and which job gets through next is luck, not priority, so a backfill job can beat a new item.
+- **What we believe:** each node runs one `ml` job at a time, and the ML service refuses a second request with 503. With N nodes, N − 1 jobs snooze for at least the service's `Retry-After` (5 s), longer the longer they've waited (I44), and try again without using up an attempt. No work is lost and nothing runs twice, since a snoozed job never reached the service.
+- **Why we're not sure:** it's argued from Oban's and the service's behaviour, not tested: the beta runs one node (ADR 0013). With many nodes and a long backlog, the snoozing jobs keep polling the service, and which job gets through next is luck, not priority, so a backfill job can beat a new item. A job kept busy for a day gives up, for the backfill to find.
 - **What would settle it:** a global limit for the `ml` queue (Oban Pro), or one node running the queue, once Phoenix runs on more than one machine.
 
 ## Client

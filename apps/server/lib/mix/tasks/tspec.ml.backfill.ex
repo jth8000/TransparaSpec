@@ -4,7 +4,7 @@ defmodule Mix.Tasks.Tspec.Ml.Backfill do
   Queues extraction and score jobs at backfill priority, behind new items
   and edits. The server's `ml` queue runs them, one at a time.
 
-      mix tspec.ml.backfill                  never extracted or never scored
+      mix tspec.ml.backfill                  never extracted, or not scored since the last edit
       mix tspec.ml.backfill --stale          made differently than the service would now
       mix tspec.ml.backfill --retry-errors   videos whose extraction failed for good
       mix tspec.ml.backfill --rescore-all

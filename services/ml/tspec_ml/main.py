@@ -39,10 +39,12 @@ POLICY = ROOT / "policy" / "v0.json"
 
 log = logging.getLogger("tspec_ml")
 
-# Exceptions → (status, error code). 4xx are permanent for this input (the
-# job gives up); 5xx may pass (the job retries). Details never include
-# request values: captions, transcripts or embeddings. Also, outside this
-# map: 401 `unauthorized`, 413 `request_too_large` (`BodyLimit`), 422
+# Exceptions → (status, error code). Phoenix acts on the code, not the
+# status: a verdict on the media is permanent, a failure on this input is an
+# attempt, and anything about the deployment is waited out (TSpec.ML). Every
+# code is listed in contract/errors.json. Details never include request
+# values: captions, transcripts or embeddings. Also, outside this map: 401
+# `unauthorized`, 413 `request_too_large` (`BodyLimit`), 422
 # `invalid_request`, 503 `busy`, 500 `internal`.
 ERRORS = {
     MediaURLNotAllowed: (400, "media_url_not_allowed"),

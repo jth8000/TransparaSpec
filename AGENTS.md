@@ -113,4 +113,5 @@ TransparaSpec (T-Spec) is a social/short-video platform. The team is the user pl
   - Creating content queues analysis jobs in tests: ML is on there (against `Req.Test` stubs) and Oban is `:manual`. Tests that assert on queued jobs should expect them, and unboxed tests must delete them too: they're keyed by `args->>'content_id'`, not `user_id`.
   - A mix task that starts the app runs Oban's queues in its own node. One that queues ML jobs must not run the `ml` queue, or an analysis started there is cut off when the task exits and stays `executing` until Lifeline rescues it (`tspec.seed_demo` drops it; `tspec.ml.backfill` runs no queues).
   - Model labels never reach `content_topics` before stage 1 (ADR 0016). The service's `labels` are stored on `content_analyses` only.
+  - `TSpec.ML` sorts the service's errors by code, not status (`services/ml/contract/errors.json`): only a verdict on the media is permanent, only a failure on the input uses up an attempt, and everything else is waited out (I44). A new code goes in `main.ERRORS`, `errors.json` and `TSpec.ML`; tests on both sides check the list.
 

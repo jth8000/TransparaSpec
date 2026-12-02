@@ -11,7 +11,18 @@ defmodule TSpec.AnalysisTest do
   import TSpec.ContentFixtures
 
   alias TSpec.{Accounts, Analysis, Content, ML}
-  alias TSpec.Analysis.{ContentAnalysis, Embedding, ExtractWorker, Extraction, Frame, ScoreWorker}
+
+  alias TSpec.Analysis.{
+    Backfill,
+    ContentAnalysis,
+    Embedding,
+    ExtractWorker,
+    Extraction,
+    Frame,
+    ScoreWorker,
+    Waiting
+  }
+
   alias TSpec.Content.{ContentTopic, Item}
 
   @contract Path.expand("../../../../services/ml/contract", __DIR__)
@@ -129,12 +140,15 @@ defmodule TSpec.AnalysisTest do
       refute Map.has_key?(score, "frames")
     end
 
-    test "is retried after a 5xx, and its last attempt's error is kept like a 4xx", %{user: user} do
+    test "is tried again after a failure, minutes later, and its last attempt's error is kept",
+         %{user: user} do
       video = ready_video_fixture(user)
       stub_ml(%{"/v1/extract/video" => {500, %{error: "media_tool_killed"}}})
 
       assert {:error, "media_tool_killed"} = perform_job(ExtractWorker, %{content_id: video.id})
       assert stored(video.id).extraction == nil
+      assert ExtractWorker.backoff(%Oban.Job{attempt: 1}) == 5 * 60
+      assert ExtractWorker.backoff(%Oban.Job{attempt: 2}) == 10 * 60
 
       assert {:cancel, "media_tool_killed"} =
                perform_job(ExtractWorker, %{content_id: video.id}, attempt: 3)
@@ -176,7 +190,9 @@ defmodule TSpec.AnalysisTest do
     end
   end
 
-  test "busy snoozes for the service's Retry-After, without using up an attempt", %{user: user} do
+  test "busy snoozes for at least the service's Retry-After, without using up an attempt", %{
+    user: user
+  } do
     post = text_post_fixture(user)
 
     Req.Test.stub(ML, fn conn ->
@@ -189,8 +205,94 @@ defmodule TSpec.AnalysisTest do
     assert %{snoozed: 1} = Oban.drain_queue(queue: :ml)
     job = Repo.one!(from j in Oban.Job, where: j.worker == "TSpec.Analysis.ScoreWorker")
     assert job.state == "scheduled"
+    assert DateTime.diff(job.scheduled_at, DateTime.utc_now()) in 6..7
     assert job.max_attempts - job.attempt == ScoreWorker.__opts__()[:max_attempts]
     assert job.args == %{"content_id" => post.id}
+  end
+
+  describe "waiting for the service (I44)" do
+    defp down(reason \\ :econnrefused),
+      do: Req.Test.stub(ML, &Req.Test.transport_error(&1, reason))
+
+    defp make_due(job) do
+      Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id),
+        set: [state: "available", scheduled_at: DateTime.utc_now()]
+      )
+    end
+
+    test "an outage that outlasts every attempt records nothing, and the job carries on after it",
+         %{user: user} do
+      video = ready_video_fixture(user)
+      job = Repo.one!(from j in Oban.Job, where: j.worker == "TSpec.Analysis.ExtractWorker")
+      down()
+
+      # Each round, the job finds the service down and snoozes: more rounds
+      # than it has attempts.
+      rounds = ExtractWorker.__opts__()[:max_attempts] + 2
+
+      since =
+        for round <- 1..rounds, reduce: nil do
+          since ->
+            assert %{snoozed: 1} = Oban.drain_queue(queue: :ml)
+            job = Repo.reload!(job)
+            assert %{state: "scheduled", attempt: 0} = job
+            assert job.meta["snoozed"] == round
+            # The wait is measured from the first time it found it down.
+            assert since in [nil, job.meta["waiting_since"]]
+            make_due(job)
+            job.meta["waiting_since"]
+        end
+
+      assert since
+      assert stored(video.id).extraction == nil
+
+      stub_ml(%{"/v1/extract/video" => extracted(), "/v1/score" => scored()})
+      assert %{success: 2} = Oban.drain_queue(queue: :ml, with_recursion: true)
+      assert %{extraction: %{error: nil}, analysis: %ContentAnalysis{}} = stored(video.id)
+    end
+
+    test "a wrong allowlist is the deployment's problem, not the video's", %{user: user} do
+      video = ready_video_fixture(user)
+      stub_ml(%{"/v1/extract/video" => {400, contract("error.media_url_not_allowed.json")}})
+
+      assert {:snooze, _} =
+               perform_job(ExtractWorker, %{content_id: video.id}, attempt: 3, max_attempts: 3)
+
+      assert stored(video.id).extraction == nil
+    end
+
+    test "a job gives up after a day of waiting, still recording nothing, for the backfill to find",
+         %{user: user} do
+      video = ready_video_fixture(user)
+      post = text_post_fixture(user)
+      down({:tls_alert, {:handshake_failure, ~c"received SERVER ALERT: Handshake Failure"}})
+      a_day_ago = DateTime.utc_now() |> DateTime.add(-1, :day) |> DateTime.to_iso8601()
+
+      for {worker, item} <- [{ExtractWorker, video}, {ScoreWorker, post}] do
+        assert {:cancel, "gave_up_waiting: transport_error"} =
+                 perform_job(worker, %{content_id: item.id}, meta: %{waiting_since: a_day_ago})
+      end
+
+      assert stored(video.id) == %{extraction: nil, frames: [], analysis: nil, embeddings: []}
+      assert stored(post.id).analysis == nil
+      assert %{extract: [video.id], score: [post.id]} == Backfill.candidates(:missing)
+    end
+
+    test "a score waits too, even on its last attempt", %{user: user} do
+      post = text_post_fixture(user)
+      stub_ml(%{"/v1/score" => {401, %{error: "unauthorized"}}})
+
+      assert {:snooze, 5} =
+               perform_job(ScoreWorker, %{content_id: post.id}, attempt: 5, max_attempts: 5)
+    end
+
+    test "the wait is as long as the job has waited, from 5 s or Retry-After up to 15 minutes" do
+      assert Waiting.wait_s(0, 0) == 5
+      assert Waiting.wait_s(0, 7) == 7
+      assert Waiting.wait_s(40, 7) == 40
+      assert Waiting.wait_s(3600, 0) == 15 * 60
+      assert Waiting.wait_s(3600, 30) == 15 * 60
+    end
   end
 
   test "shadow mode: labels from the service are kept on the analysis, never written as topic labels",

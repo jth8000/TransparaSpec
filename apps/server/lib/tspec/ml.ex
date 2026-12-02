@@ -12,17 +12,24 @@ defmodule TSpec.ML do
   (`deadline_exceeded`), and Phoenix never abandons a request the service
   is still working on (docs/review/concurrency.md, I43).
 
-  Results:
+  Results, sorted by the service's own error code
+  (`services/ml/contract/errors.json`), never by status alone:
 
     * `{:ok, body}`
-    * `{:error, :busy, seconds}`: 503, it's working on another request
-    * `{:error, :permanent, code}`: a 4xx about this input, which a retry
-      won't change
-    * `{:error, :retry, code}`: anything else (5xx, the network, a secret or
-      URL that's wrong here)
+    * `{:error, :busy, seconds}`: it's working on another request
+    * `{:error, :permanent, code}`: its verdict on this item's media (it
+      can't be decoded, it has no video stream...), or frames from another
+      image model. A retry won't change it.
+    * `{:error, :failed, code}`: it tried this input and failed (it ran out
+      of time, ffmpeg was killed, the media host didn't answer). Another
+      attempt may work.
+    * `{:error, :unavailable, code}`: no answer about this input at all: the
+      network, a proxy, a wrong secret or media-host allowlist, a request
+      it rejects as malformed (a version skew), or a code this client
+      doesn't know. Jobs wait these out without using up attempts (I44).
 
-  Codes are the service's `error` field, never its `detail`: Phoenix logs
-  them, and stores a video's permanent one.
+  Codes are the service's `error` field, never its `detail`, which Oban
+  keeps with the job; a video's permanent one is also stored with it.
 
   Config (`config :tspec, TSpec.ML`): `:url` (unset means ML is off: nothing
   is queued), `:secret`, and optional `:req_options` (tests plug in
@@ -39,8 +46,16 @@ defmodule TSpec.ML do
   # The service cuts each text to this many code points before embedding it
   # (`max_text_chars`); cutting here too keeps requests small.
   @max_text_chars 20_000
-  # Statuses that say nothing about the input: the secret, the URL, a proxy.
-  @not_about_the_input [401, 403, 404, 408, 429]
+  # The service's verdict on this item's media: a retry won't change it.
+  @about_the_media ~w(
+    unsupported_media media_too_large media_decode_failed media_tool_crashed no_video
+    frame_model_mismatch
+  )
+  # It tried this input and failed; another attempt may work.
+  @failed ~w(media_tool_killed media_fetch_failed deadline_exceeded internal)
+  # About this deployment, never the item: the secret, the media-host
+  # allowlist, a request this Phoenix built wrong, a proxy's body limit.
+  @not_about_the_item ~w(unauthorized media_url_not_allowed invalid_request request_too_large)
 
   @doc "Whether a service is configured. If not, no analysis is queued."
   def enabled?, do: config()[:url] not in [nil, ""]
@@ -117,29 +132,35 @@ defmodule TSpec.ML do
     |> result()
   end
 
+  @doc """
+  How the service's error `code` is handled: `:busy`, `:permanent`,
+  `:failed` or `:unavailable`, or nil for a code it doesn't send (handled
+  as `:unavailable`).
+  """
+  def error_kind("busy"), do: :busy
+  def error_kind(code) when code in @about_the_media, do: :permanent
+  def error_kind(code) when code in @failed, do: :failed
+  def error_kind(code) when code in @not_about_the_item, do: :unavailable
+  def error_kind(_code), do: nil
+
   defp result({:ok, %Req.Response{status: 200, body: body}}) when is_map(body), do: {:ok, body}
-  defp result({:ok, %Req.Response{status: 200}}), do: {:error, :retry, "invalid_response"}
+  defp result({:ok, %Req.Response{status: 200}}), do: {:error, :unavailable, "invalid_response"}
 
-  defp result({:ok, %Req.Response{status: 503} = response}),
-    do: {:error, :busy, retry_after(response)}
+  defp result({:ok, %Req.Response{status: status, body: body} = response}) do
+    code = with %{"error" => code} when is_binary(code) <- body, do: code, else: (_ -> nil)
 
-  defp result({:ok, %Req.Response{status: status, body: body}})
-       when status in 400..499 and status not in @not_about_the_input,
-       do: {:error, :permanent, code(body, status)}
+    case error_kind(code) do
+      :busy -> {:error, :busy, retry_after(response)}
+      nil -> {:error, :unavailable, "http_#{status}"}
+      kind -> {:error, kind, code}
+    end
+  end
 
-  defp result({:ok, %Req.Response{status: status, body: body}}),
-    do: {:error, :retry, code(body, status)}
+  # A TLS alert's reason is a tuple, which can't be part of a string.
+  defp result({:error, %Req.TransportError{reason: reason}}) when is_atom(reason),
+    do: {:error, :unavailable, "transport_#{reason}"}
 
-  defp result({:error, %Req.TransportError{reason: reason}}),
-    do: {:error, :retry, "transport_#{reason}"}
-
-  defp result({:error, _exception}), do: {:error, :retry, "transport_error"}
-
-  # The service's error codes are short snake_case words (contract/README.md).
-  defp code(%{"error" => code}, _status) when is_binary(code) and byte_size(code) <= 64,
-    do: code
-
-  defp code(_body, status), do: "http_#{status}"
+  defp result({:error, _exception}), do: {:error, :unavailable, "transport_error"}
 
   defp retry_after(response) do
     with [value | _] <- Req.Response.get_header(response, "retry-after"),

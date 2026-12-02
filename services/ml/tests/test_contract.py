@@ -21,7 +21,8 @@ FIXTURES = {
 
 def test_every_fixture_is_listed():
     on_disk = {p.name for p in (ROOT / "contract").glob("*.json")}
-    assert on_disk == set(FIXTURES)
+    # errors.json lists the codes (test_errors).
+    assert on_disk == set(FIXTURES) | {"errors.json"}
 
 
 @pytest.mark.parametrize(("name", "model"), FIXTURES.items())
