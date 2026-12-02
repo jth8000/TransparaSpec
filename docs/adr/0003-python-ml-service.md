@@ -45,7 +45,7 @@ Planning Phase 1b changed the contract above, and settled where the service runs
 
 **The service fetches media itself, from allowlisted hosts.** It reads HLS playlists itself, checks every URL against an allowlist, and gives ffmpeg only local files under CPU, memory and time limits. Video bytes still never pass through Phoenix. The review packet covers it ([`docs/review/ml-service.md`](../review/ml-service.md)).
 
-**Labels start in shadow mode.** Model labels reach `content_topics` only for topics whose labels pass an evaluation, and the label policy starts with none enabled. That is decided in ADR 0016 (Phase 1b M3), and the evaluation and calibration come in M4.
+**Labels start in shadow mode.** Model labels reach `content_topics` only for topics whose labels pass an evaluation, and the label policy starts with none enabled. That is decided in [ADR 0016](0016-content-analysis-and-model-labels.md); the evaluation and calibration come in M4, and the first model labels in M5.
 
 **Where it runs.** In development, on the same machine as Phoenix and Postgres (`make ml`). Production placement (a Fly machine, or other hardware) is decided with the Phase 2 deploy. The service avoids x86-only dependencies so either stays possible.
 

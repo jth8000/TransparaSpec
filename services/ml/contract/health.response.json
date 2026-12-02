@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "contract": "1",
+  "models": {
+    "image": "google/siglip-base-patch16-224@7fd15f0689c7+a1",
+    "text": "intfloat/multilingual-e5-small@614241f622f5+a1",
+    "transcriber": "Systran/faster-whisper-small@536b0662742c+a1"
+  },
+  "prompts_version": "3f9a1c2b7d4e",
+  "policy_version": "v0"
+}

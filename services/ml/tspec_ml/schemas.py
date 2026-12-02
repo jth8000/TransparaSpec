@@ -107,6 +107,19 @@ class ScoreResponse(_Model):
     labels: list[Label]
 
 
+class Health(_Model):
+    """`GET /health`, which needs no secret. The versions let Phoenix find
+    stored analyses and frames that the service would now make differently,
+    to re-score or re-extract them."""
+
+    status: str = "ok"
+    contract: str = CONTRACT_VERSION
+    # Role (`image`, `text`, `transcriber`) → model id.
+    models: dict[str, str]
+    prompts_version: str
+    policy_version: str
+
+
 class Error(_Model):
     error: str
     detail: str | None = None

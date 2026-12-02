@@ -31,12 +31,13 @@ Birthdates are checked at onboarding and never stored, only the attestation time
 Expo client ──HTTPS/WSS──▶ Phoenix API ──▶ Postgres
   (untrusted)                │  ▲
                              │  └── webhooks (HMAC) ── video provider
-                             └──▶ Oban jobs ──▶ video provider API, ML service (Phase 1b; see ml-service.md)
+                             └──▶ Oban jobs ──▶ video provider API, ML service (bearer secret; see ml-service.md)
 ```
 
 - **Everything the client sends is untrusted.** That includes engagement events (see [open-questions](../open-questions.md), "Engagement abuse"), positions on the feed channel, and session ids, which the client mints.
 - **Video bytes never pass through Phoenix in production.** The client uploads straight to the provider. The provider calls back with a signed webhook.
-- **The ML service (Phase 1b) will be called only from Oban jobs,** and returns scores, never decisions (ADR 0003). Its own entry points, media fetching and limits are in [ml-service.md](ml-service.md); Phoenix doesn't call it yet.
+- **The ML service is called only from Oban jobs** (`TSpec.ML`, from `TSpec.Analysis`), with a shared bearer secret (`TSPEC_ML_SECRET`, required in production when `TSPEC_ML_URL` is set: [prod_config_test](../../apps/server/test/tspec/prod_config_test.exs): "the ML service is off unless TSPEC_ML_URL is set, and then needs its secret"). It returns scores, never decisions (ADR 0003), and in shadow mode nothing it returns reaches `content_topics` ([analysis_test](../../apps/server/test/tspec/analysis_test.exs): "shadow mode: labels from the service are kept on the analysis, never written as topic labels"). Phoenix sends it only the provider's playback URL for a video, never a URL from a user; the service fetches it only from allowlisted hosts. Its own entry points, media fetching and limits are in [ml-service.md](ml-service.md).
+- **What the service sends back is stored, not trusted to be small.** Its error codes are logged and stored only if they're short words ([ml.ex](../../apps/server/lib/tspec/ml.ex)), never its `detail`. Transcripts and embeddings are stored per item, and deleted with it (I41).
 
 ## Entry points
 
@@ -75,3 +76,5 @@ Tracked elsewhere, listed here so a reviewer sees the whole picture:
 - **No moderation, reporting, CSAM matching, account export or account deletion yet.** (Phase 2, [roadmap](../roadmap.md))
 - **Per-address rate limits are per node.** With N nodes, each address effectively gets N times the limit. The private beta runs one node ([ADR 0013](../adr/0013-single-machine-private-beta.md)). The per-email caps are exact either way.
 - **No admin interface or role.** LiveDashboard is dev-only.
+- **No alerting on analysis failures.** A video's permanent extraction error is stored with it (`content_extractions.error`), so a spike (a provider format change, an ffmpeg build that crashes) shows in one query, and `mix tspec.ml.backfill --retry-errors` re-runs them once fixed. An outage or a wrong secret isn't stored: jobs wait for up to a day, then give up as `cancelled` with a `gave_up_waiting` error in `oban_jobs`, and `mix tspec.ml.backfill` re-queues their items (I44). Nothing pages anyone yet (Phase 2 operations).
+- **Playback URLs are unsigned.** Both providers' HLS manifests are public by URL, which is also how the ML service fetches them. If Phase 2 signs playback, the service needs a signed URL too.

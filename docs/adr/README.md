@@ -19,3 +19,4 @@ Each ADR captures one decision: its context, the decision itself, its consequenc
 | [0013](0013-single-machine-private-beta.md) | One machine for the private beta; prerequisites for clustering | Accepted |
 | [0014](0014-label-shares.md) | Topic labels share an item (ranker v1.1), in ranking and learning; hard-off keeps raw confidence | Accepted |
 | [0015](0015-explore-slots.md) | Explore slots (ranker v1.2, amended in v1.3): every 10th position for a topic area that's new to you; the Explore slider sets the rate | Accepted |
+| [0016](0016-content-analysis-and-model-labels.md) | Content analysis and model labels: what's stored, shadow mode, staged rollout, the precedence rule and the gate | Accepted |

@@ -32,6 +32,9 @@ defmodule TSpec.Feed.InterestsConcurrencyTest do
 
     on_exit(fn ->
       unboxed(fn ->
+        # The items' analysis jobs, queued when they became ready.
+        items = Repo.all(from i in Content.Item, where: i.author_id in ^ids, select: i.id)
+        Repo.delete_all(from j in Oban.Job, where: fragment("?->>'content_id'", j.args) in ^items)
         Repo.delete_all(from j in Oban.Job, where: fragment("?->>'user_id'", j.args) in ^ids)
         Repo.delete_all(from u in Accounts.User, where: u.id in ^ids)
       end)

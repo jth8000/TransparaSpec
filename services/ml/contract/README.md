@@ -5,22 +5,32 @@ Example requests and responses for the ML service's HTTP API
 against its schema. Phoenix's client tests (Phase 1b, M3) decode the same
 files, so a change to either side that breaks the other fails a test.
 
+`health.response.json` is `GET /health`, which needs no secret: the model ids and versions the service would use now, which Phoenix's backfill compares with what's stored.
+
 Real responses carry about 350 topics per modality and 768-dimensional
 embeddings; these are trimmed to stay readable.
 
-Errors are `{"error": code, "detail": text}` (`detail` is optional). A 4xx
-is permanent for that input (the job gives up); a 5xx may pass (the job
-retries). A 503 `busy` carries `Retry-After`. `detail` names fields, hosts
-and stages, never what the request carried: an `invalid_request` lists the
-fields and the kind of problem, not their values.
+Errors are `{"error": code, "detail": text}` (`detail` is optional).
+`detail` names fields, hosts and stages, never what the request carried:
+an `invalid_request` lists the fields and the kind of problem, not their
+values. A 503 `busy` carries `Retry-After`.
 
-The codes: 400 `media_url_not_allowed`; 401 `unauthorized`; 409
-`frame_model_mismatch`; 413 `request_too_large` (the body is capped in
-bytes, not texts in characters: each text is cut before it's embedded);
-422 `invalid_request`, `unsupported_media`, `media_too_large`,
-`media_decode_failed`, `media_tool_crashed`, `no_video`; 500
-`media_tool_killed`, `internal`; 502 `media_fetch_failed`; 503 `busy`; 504
-`deadline_exceeded`.
+`errors.json` lists every code with its status. Phoenix acts on the code
+(`TSpec.ML`), and its tests check it knows each one:
+- **A verdict on the media** is permanent: the job gives up and the code is
+  stored with the video. `unsupported_media`, `media_too_large`,
+  `media_decode_failed`, `media_tool_crashed`, `no_video` (422); for a
+  score, `frame_model_mismatch` (409) queues a new extraction instead.
+- **A failure on this input** may pass, so it's an attempt:
+  `media_tool_killed`, `internal` (500), `media_fetch_failed` (502),
+  `deadline_exceeded` (504).
+- **Not about the item at all**, so the job waits it out without using up
+  an attempt: `busy` (503), and the deployment's own problems:
+  `media_url_not_allowed` (400), `unauthorized` (401), `request_too_large`
+  (413: the body is capped in bytes, far above what Phoenix sends, since
+  each text is cut before it's embedded), `invalid_request` (422: Phoenix
+  validates what it sends, so this means a version skew). So does any
+  status without one of these codes, such as a proxy's 502.
 
 ffmpeg killed by a signal from outside (`media_tool_killed`: the CPU
 backstop, the OOM killer, an operator) is retryable. ffmpeg crashing

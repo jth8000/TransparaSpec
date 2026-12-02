@@ -7,7 +7,7 @@ from conftest import AUTH, CONTENT_ID, make_settings
 from fastapi.testclient import TestClient
 
 from tspec_ml.backends import fake
-from tspec_ml.main import ROOT, create_app
+from tspec_ml.main import ERRORS, ROOT, create_app
 
 FAMILY = "\U0001f468‍\U0001f469‍\U0001f467‍\U0001f466"  # one grapheme, seven code points
 
@@ -96,3 +96,19 @@ def test_the_error_fixtures_are_what_the_service_sends(make_client):
     fixture = json.loads((ROOT / "contract" / "error.invalid_request.json").read_text())
     r = score(client, content_id="not-a-uuid")
     assert r.json() == fixture
+
+
+def test_every_error_code_is_listed_for_phoenix():
+    # Phoenix handles each listed code as a verdict on the media, a failure
+    # worth another attempt, or not about the item at all (`TSpec.ML`), and
+    # its tests check it knows every one. Add a new code here and there.
+    listed = json.loads((ROOT / "contract" / "errors.json").read_text())
+    # Raised outside ERRORS; each one's response is pinned by a test.
+    elsewhere = {
+        "unauthorized": 401,  # auth.py (test_auth)
+        "request_too_large": 413,  # limits.BodyLimit
+        "invalid_request": 422,
+        "internal": 500,
+        "busy": 503,  # test_busy
+    }
+    assert listed == {code: status for status, code in ERRORS.values()} | elsewhere

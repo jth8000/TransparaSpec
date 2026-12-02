@@ -99,6 +99,23 @@ defmodule TSpec.ProdConfigTest do
     )
   end
 
+  test "the ML service is off unless TSPEC_ML_URL is set, and then needs its secret" do
+    refute runtime_config(%{"TSPEC_ML_URL" => nil})[:tspec][TSpec.ML]
+
+    assert_raise RuntimeError, ~r/TSPEC_ML_SECRET is missing/, fn ->
+      runtime_config(%{"TSPEC_ML_URL" => "http://ml.internal:8000", "TSPEC_ML_SECRET" => nil})
+    end
+
+    ml =
+      runtime_config(%{
+        "TSPEC_ML_URL" => "http://ml.internal:8000",
+        "TSPEC_ML_SECRET" => String.duplicate("s", 32)
+      })[:tspec][TSpec.ML]
+
+    assert ml[:url] == "http://ml.internal:8000"
+    assert ml[:secret] == String.duplicate("s", 32)
+  end
+
   test "the database connection uses verified TLS unless DATABASE_SSL=false" do
     assert runtime_config(%{"DATABASE_SSL" => nil})[:tspec][TSpec.Repo][:ssl] == true
     assert runtime_config(%{"DATABASE_SSL" => "false"})[:tspec][TSpec.Repo][:ssl] == false

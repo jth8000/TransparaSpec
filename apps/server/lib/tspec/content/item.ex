@@ -17,6 +17,10 @@ defmodule TSpec.Content.Item do
     # Bumped by a database trigger on every `content_topics` write, so feed
     # sessions can tell their cached labels are stale. Never set it here.
     field :labels_version, :integer, default: 0
+    # Goes up when an input of its analysis changes (a caption edit), in the
+    # same transaction, so a score made from the old inputs isn't stored
+    # (TSpec.Analysis). Bumped with an atomic increment, never set here.
+    field :analysis_generation, :integer, default: 0
 
     belongs_to :author, TSpec.Accounts.User
     belongs_to :parent, __MODULE__

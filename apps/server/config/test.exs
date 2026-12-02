@@ -57,6 +57,13 @@ config :tspec, TSpec.Video.LocalProvider,
   secret: "test-only-local-video-secret",
   webhook: :inline
 
+# The ML service is exercised against Req.Test stubs, never the network. It's
+# on, so creating content queues analysis jobs (Oban is :manual here).
+config :tspec, TSpec.ML,
+  url: "http://ml.test",
+  secret: "test-only-ml-secret-0123456789abcdef",
+  req_options: [plug: {Req.Test, TSpec.ML}, retry: false]
+
 # Cloudflare Stream is exercised against Req.Test stubs, never the network.
 config :tspec, TSpec.Video.CloudflareStream,
   account_id: "test-account",
